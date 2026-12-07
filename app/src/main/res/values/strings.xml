@@ -1,6 +1,10 @@
 <resources>
     <string name="app_name">HyperDay</string>
 
+    <!-- Sharing -->
+    <string name="share_background_loading">背景正在加载，请稍后再分享</string>
+    <string name="share_failed">分享失败：%1$s</string>
+
     <!-- App widgets -->
     <string name="widget_card_label">倒数日 · 卡片</string>
     <string name="widget_card_desc">显示一个倒数日和剩余天数，可在设置中绑定事件，点击查看详情</string>

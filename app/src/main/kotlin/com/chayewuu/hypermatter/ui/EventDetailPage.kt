@@ -11,7 +11,6 @@ import android.graphics.Typeface
 import android.net.Uri
 import android.util.LruCache
 import android.view.HapticFeedbackConstants
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -60,6 +59,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -70,23 +72,22 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import com.chayewuu.hypermatter.R
 import com.chayewuu.hypermatter.data.CountdownEvent
 import com.chayewuu.hypermatter.data.DateUtils
-import com.chayewuu.hypermatter.ui.effect.BgEffectConfig
-import com.chayewuu.hypermatter.ui.effect.DeviceType
 import com.chayewuu.hypermatter.ui.glass.liquidGlass
 import com.chayewuu.hypermatter.ui.glass.rememberGlassBackdrop
 import com.chayewuu.hypermatter.ui.theme.LocalEventViewModel
 import com.chayewuu.hypermatter.ui.theme.LocalSettingsStore
 import com.kyant.backdrop.backdrops.LayerBackdrop as LiquidBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop as liquidLayerBackdrop
-import kotlin.math.floor
-import kotlin.math.sqrt
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -96,6 +97,8 @@ import top.yukonga.miuix.kmp.basic.ColorPalette
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.SnackbarHost
+import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -111,11 +114,12 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Back
 import top.yukonga.miuix.kmp.icon.extended.Background
 import top.yukonga.miuix.kmp.icon.extended.Image
-import top.yukonga.miuix.kmp.icon.extended.Ok
 import top.yukonga.miuix.kmp.icon.extended.Rename
 import top.yukonga.miuix.kmp.icon.extended.Share
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
+import top.yukonga.miuix.kmp.preference.RadioButtonPreference
+import top.yukonga.miuix.kmp.preference.RadioButtonLocation
 import top.yukonga.miuix.kmp.preference.SliderPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.shader.isRuntimeShaderSupported
@@ -254,6 +258,15 @@ fun EventDetailPage(
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+    var feedbackJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    fun showFeedback(message: String) {
+        feedbackJob?.cancel()
+        feedbackJob = scope.launch {
+            snackbarHostState.newestSnackbarData()?.dismiss()
+            snackbarHostState.showSnackbar(message)
+        }
+    }
 
     var showBackgroundDialog by remember { mutableStateOf(false) }
     var showFontDialog by remember { mutableStateOf(false) }
@@ -292,8 +305,18 @@ fun EventDetailPage(
         },
         key1 = event.wallpaperUri,
     ) {
-        val uriStr = event.wallpaperUri ?: return@produceState
-        if (wallpaperCache.get(uriStr) != null) return@produceState
+        val uriStr = event.wallpaperUri
+        if (uriStr == null) {
+            value = null
+            return@produceState
+        }
+        wallpaperCache.get(uriStr)?.let {
+            value = it
+            return@produceState
+        }
+        // produceState retains its State across key changes. Explicitly
+        // replace the previous Uri's image rather than exporting it as new.
+        value = wallpaperThumbCache.get(uriStr)
         val decoded = withContext(Dispatchers.IO) {
             runCatching {
                 val uri = Uri.parse(uriStr)
@@ -430,9 +453,15 @@ fun EventDetailPage(
     val wallpaperTextDark = hasWallpaper && wpLum * (1f - effBgDim) > 0.5f
     val overlayTextColor =
         if (wallpaperTextDark) Color(0xFF1B1B1F) else Color.White
-    val onCard =
-        if (wallpaperConfigured) overlayTextColor
-        else MiuixTheme.colorScheme.onSurface
+    // Classic glass's light-theme HardLight blend makes the card milky
+    // regardless of a dark wallpaper. Its text must follow that material,
+    // not reuse the bare wallpaper's white contrast color.
+    val classicGlass = glassMode && liquidBackdrop == null
+    val onCard = when {
+        classicGlass -> if (isDarkTheme) Color.White else Color(0xFF1B1B1F)
+        wallpaperConfigured -> overlayTextColor
+        else -> MiuixTheme.colorScheme.onSurface
+    }
     val onCardSummary =
         if (wallpaperConfigured) onCard.copy(alpha = 0.78f)
         else MiuixTheme.colorScheme.onSurfaceVariantSummary
@@ -447,7 +476,7 @@ fun EventDetailPage(
     // Elements directly on the background (back arrow, button labels) share
     // the same color in wallpaper mode; solid mode keeps the summary tone.
     val bgTextColor =
-        if (wallpaperConfigured) onCard
+        if (wallpaperConfigured) overlayTextColor
         else MiuixTheme.colorScheme.onSurfaceVariantSummary
 
     // Unified chrome color: the per-event font color (auto/white/dark/custom)
@@ -455,38 +484,82 @@ fun EventDetailPage(
     // texts, so the whole page follows one chosen color.
     val fontColorCustom = effFontSettings.hasExplicitTextColor
     val actionColor = effFontSettings.resolvedTextColor(bgTextColor)
+    val actionIconColor = effFontSettings.resolvedTextColor(
+        if (classicGlass) onCard else bgTextColor,
+    )
 
-    // Share the rendered card image directly: render the same share card
-    // as the preview, write it to the app's cache dir, expose it via
-    // FileProvider and hand it to the system share sheet as image/png
-    // (with the text as a fallback extra for apps that prefer text).
+    // Read final window pixels instead of wrapping the live backdrop tree in
+    // another recording layer. Export must never alter the glass render path.
+    val view = LocalView.current
+    val activity = context.findActivity()
+    var shareBounds by remember { mutableStateOf<Rect?>(null) }
+    var hideShareChrome by remember { mutableStateOf(false) }
+    var shareInProgress by remember { mutableStateOf(false) }
+    val wallpaperAlpha by animateFloatAsState(
+        targetValue = if (hasWallpaper) 1f else 0f,
+        animationSpec = tween(250),
+        label = "wallpaperAlpha",
+    )
+    val modeProgress by animateFloatAsState(
+        targetValue = if (wallpaperConfigured) 1f else 0f,
+        animationSpec = tween(350),
+        label = "bgModeProgress",
+    )
+    val density = LocalDensity.current
+    val signatureSizePx = with(density) { 16.sp.toPx() }
+    val signatureBottomPx = with(density) { 48.dp.toPx() }
+
     fun shareCardAsImage() {
+        if (shareInProgress) return
+        // A prewarmed thumbnail is for the first frame only. Do not export
+        // it (or the black shell / a half-faded wallpaper) on a rapid tap.
+        val fullWallpaper = event.wallpaperUri?.let { wallpaperCache.get(it) }
+        val bounds = shareBounds
+        if (bounds == null || bounds.width <= 0f || bounds.height <= 0f ||
+            (wallpaperConfigured &&
+                (fullWallpaper == null || wallpaper !== fullWallpaper ||
+                    wallpaperAlpha < 0.999f || modeProgress < 0.999f)) ||
+            (!wallpaperConfigured && modeProgress > 0.001f)
+        ) {
+            showFeedback(context.getString(R.string.share_background_loading))
+            return
+        }
+        shareInProgress = true
         scope.launch {
+            var bitmap: Bitmap? = null
             try {
-                val dm = context.resources.displayMetrics
-                val bgBlurCanvasPx = effBgBlur * dm.density * (1080f / dm.widthPixels)
-                val bitmap = withContext(Dispatchers.Default) {
-                    renderShareCard(
-                        title = event.title,
-                        note = event.note,
-                        describe = DateUtils.describe(event),
-                        dayNum = dayNum,
-                        dateLine = dateLine,
-                        statusLabel = if (isPast) "已经过去" else "即将到来",
-                        isPast = isPast,
-                        cardArgb = event.cardColor,
-                        wallpaper = wallpaper?.bitmap?.asAndroidBitmap(),
-                        bgDim = effBgDim,
-                        wallpaperLuminance = wpLum,
-                        bgBlurCanvasPx = bgBlurCanvasPx,
-                        isDarkTheme = isDarkTheme,
-                    )
+                val window = checkNotNull(activity?.window) { "无法读取当前窗口" }
+                hideShareChrome = true
+                // Wait for the chrome-free frame to be committed, not merely
+                // composed, before PixelCopy reads the window's render buffer.
+                val snapshot = try {
+                    kotlinx.coroutines.withTimeout(5_000) {
+                        view.awaitCommittedFrame()
+                        copyWindowBitmap(window, bounds)
+                    }
+                } finally {
+                    hideShareChrome = false
                 }
+                val shareBitmap = try {
+                    withContext(Dispatchers.Default) {
+                        createShareBitmap(
+                            snapshot = snapshot,
+                            signatureColor = onCard.copy(alpha = 0.7f).toArgb(),
+                            signatureSizePx = signatureSizePx,
+                            signatureBottomPx = signatureBottomPx,
+                        )
+                    }
+                } finally {
+                    snapshot.recycle()
+                }
+                bitmap = shareBitmap
                 val shareUri = withContext(Dispatchers.IO) {
                     val dir = File(context.cacheDir, "share").apply { mkdirs() }
                     val file = File(dir, "HyperDay_${System.currentTimeMillis()}.png")
                     file.outputStream().use { out ->
-                        bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                        check(shareBitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) {
+                            "无法编码分享图片"
+                        }
                     }
                     FileProvider.getUriForFile(
                         context,
@@ -502,11 +575,15 @@ fun EventDetailPage(
                     putExtra(Intent.EXTRA_TEXT, text)
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
-                runCatching {
-                    context.startActivity(Intent.createChooser(intent, "分享倒数日"))
-                }
+                context.startActivity(Intent.createChooser(intent, "分享倒数日"))
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
-                Toast.makeText(context, "分享失败：${e.message}", Toast.LENGTH_SHORT).show()
+                showFeedback(context.getString(R.string.share_failed, e.message.orEmpty()))
+            } finally {
+                hideShareChrome = false
+                bitmap?.recycle()
+                shareInProgress = false
             }
         }
     }
@@ -518,11 +595,6 @@ fun EventDetailPage(
     // card/button colors, top bar) tracks this single progress, so
     // switching between solid and wallpaper fades as one coherent motion
     // instead of hard-cutting branch by branch.
-    val modeProgress by animateFloatAsState(
-        targetValue = if (wallpaperConfigured) 1f else 0f,
-        animationSpec = tween(350),
-        label = "bgModeProgress",
-    )
     val pageColor by animateColorAsState(
         targetValue = if (wallpaperConfigured) Color.Black else pageCanvas,
         animationSpec = tween(350),
@@ -536,7 +608,14 @@ fun EventDetailPage(
     val displayWallpaper = wallpaper ?: lastWallpaper
     Scaffold(
         containerColor = pageColor,
+        snackbarHost = {
+            SnackbarHost(
+                state = snackbarHostState,
+                modifier = Modifier.padding(bottom = 112.dp),
+            )
+        },
         topBar = {
+            Box(Modifier.graphicsLayer { alpha = if (hideShareChrome) 0f else 1f }) {
             Crossfade(
                 targetState = wallpaperConfigured,
                 animationSpec = tween(350),
@@ -584,6 +663,7 @@ fun EventDetailPage(
                     }
                 }
             }
+            }
         },
     ) { paddingValues ->
         // Liquid Glass mode: the big card becomes a refracting glass panel.
@@ -597,14 +677,6 @@ fun EventDetailPage(
             isDarkTheme -> Color.Black.copy(alpha = 0.22f)
             else -> Color.White.copy(alpha = 0.18f)
         }
-        // Freshly decoded wallpaper fades in over the black shell (a cache
-        // hit composes with the bitmap already present, so no fade runs).
-        val wallpaperAlpha by animateFloatAsState(
-            targetValue = if (hasWallpaper) 1f else 0f,
-            animationSpec = tween(250),
-            label = "wallpaperAlpha",
-        )
-
         val cardContent: @Composable () -> Unit = {
             // The card background follows the mode crossfade: the solid
             // surface-container card dissolves into the transparent glass
@@ -632,7 +704,7 @@ fun EventDetailPage(
                     .then(
                         when {
                             liquidActive -> Modifier.liquidGlass(
-                                backdrop = liquidBackdrop!!,
+                                backdrop = liquidBackdrop,
                                 shape = RoundedCornerShape(16.dp),
                                 blurRadius = (effCardBlur * 0.35f).dp,
                                 tint = liquidTint,
@@ -796,7 +868,17 @@ fun EventDetailPage(
                 ) {
                     cardContent()
                 }
+            }
+        }
 
+        // Keep actions outside the export layer without moving either the
+        // card or the wallpaper: their layout constraints remain unchanged.
+        val actions: @Composable () -> Unit = {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(paddingValues),
+            ) {
                 // Four actions: share / save as image / customize background /
                 // font settings. Labels sit directly on the page background
                 // (outside the glass circles) — they follow the unified
@@ -837,6 +919,7 @@ fun EventDetailPage(
                         icon = MiuixIcons.Share,
                         label = "分享",
                         onCardText = onBackgroundText,
+                        iconColor = actionIconColor,
                         glassBackdrop = cardBackdrop,
                         glassBlend = glassBlend,
                         blurRadius = effCardBlur * 0.6f,
@@ -849,6 +932,7 @@ fun EventDetailPage(
                         icon = MiuixIcons.Background,
                         label = "自定义背景",
                         onCardText = onBackgroundText,
+                        iconColor = actionIconColor,
                         glassBackdrop = cardBackdrop,
                         glassBlend = glassBlend,
                         blurRadius = effCardBlur * 0.6f,
@@ -861,6 +945,7 @@ fun EventDetailPage(
                         icon = MiuixIcons.Rename,
                         label = "字体设置",
                         onCardText = onBackgroundText,
+                        iconColor = actionIconColor,
                         glassBackdrop = cardBackdrop,
                         glassBlend = glassBlend,
                         blurRadius = effCardBlur * 0.6f,
@@ -889,54 +974,57 @@ fun EventDetailPage(
                         Modifier
                 ),
         ) {
-            if (showingWallpaperLayer) {
-                // Custom gallery wallpaper: fills the whole scaffold —
-                // including behind the transparent top bar — blurred at the
-                // user-chosen radius with an adjustable dark scrim. While the
-                // bitmap is still decoding this layer renders the black shell
-                // only (no flash of the solid canvas). Fade in/out rides
-                // modeProgress; a fresh decode additionally fades via
-                // wallpaperAlpha over the fading-in layer.
-                val layerAlpha = modeProgress * (if (hasWallpaper) wallpaperAlpha else 1f)
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .then(
-                            if (cardBackdrop != null)
-                                Modifier.layerBackdrop(cardBackdrop)
-                            else
-                                Modifier
-                        )
-                        .then(
-                            if (liquidBackdrop != null)
-                                Modifier.liquidLayerBackdrop(liquidBackdrop)
-                            else
-                                Modifier
-                        ),
-                ) {
-                    if (displayWallpaper != null) {
-                        Image(
-                            bitmap = displayWallpaper!!.bitmap,
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .blur(effBgBlur.dp)
-                                .graphicsLayer { alpha = layerAlpha },
-                        )
-                        // Dark scrim for text readability over any photo.
-                        if (effBgDim > 0.01f) {
-                            Box(
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .onGloballyPositioned { shareBounds = it.boundsInWindow() },
+            ) {
+                if (showingWallpaperLayer) {
+                    // Keep the same viewport and effect chain for screen and
+                    // export. Only the background is a glass sampling source.
+                    val layerAlpha = modeProgress * (if (hasWallpaper) wallpaperAlpha else 1f)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .then(
+                                if (cardBackdrop != null)
+                                    Modifier.layerBackdrop(cardBackdrop)
+                                else
+                                    Modifier
+                            )
+                            .then(
+                                if (liquidBackdrop != null)
+                                    Modifier.liquidLayerBackdrop(liquidBackdrop)
+                                else
+                                    Modifier
+                            ),
+                    ) {
+                        if (displayWallpaper != null) {
+                            Image(
+                                bitmap = displayWallpaper.bitmap,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .graphicsLayer { alpha = layerAlpha }
-                                    .background(Color.Black.copy(alpha = effBgDim)),
+                                    .blur(effBgBlur.dp)
+                                    .graphicsLayer { alpha = layerAlpha },
                             )
+                            if (effBgDim > 0.01f) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .graphicsLayer { alpha = layerAlpha }
+                                        .background(Color.Black.copy(alpha = effBgDim)),
+                                )
+                            }
                         }
                     }
                 }
+                content()
             }
-            content()
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (hideShareChrome) 0f else 1f }) {
+                actions()
+            }
 
             // Custom window-dim scrim for the customize-background dialog.
             // The dialog's built-in enableWindowDim scrim can only snap on
@@ -1040,7 +1128,7 @@ fun EventDetailPage(
         )
         OverlayDialog(
             title = "自定义背景",
-            summary = "选择背景样式，壁纸模式下卡片会自适应壁纸明暗",
+            summary = "选择背景样式，文字自动适应壁纸明暗，玻璃跟随应用主题",
             show = showBackgroundDialog,
             onDismissRequest = { showBackgroundDialog = false },
             renderInRootScaffold = false,
@@ -1062,7 +1150,7 @@ fun EventDetailPage(
             val liveEvent = liveEvents.firstOrNull { it.id == eventId } ?: event
             val dialogBgMode =
                 if (liveEvent.wallpaperUri != null) BgMode.WALLPAPER else BgMode.SOLID
-            Column {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                 BgModeRow(
                     icon = MiuixIcons.Background,
                     label = "纯色背景",
@@ -1137,53 +1225,51 @@ fun EventDetailPage(
         // pattern as the delete dialogs elsewhere). Must stay inside the
         // Scaffold content and not render into the root scaffold — this
         // page covers the main tabs scaffold.
-        if (showFontResetDialog) {
-            OverlayDialog(
-                title = "恢复默认样式",
-                summary = "将清除这张卡片的全部字体自定义，恢复为默认样式。确定继续吗？",
-                show = true,
-                onDismissRequest = { showFontResetDialog = false },
-                renderInRootScaffold = false,
+        OverlayDialog(
+            title = "恢复默认样式",
+            summary = "将清除这张卡片的全部字体自定义，恢复为默认样式。确定继续吗？",
+            show = showFontResetDialog,
+            onDismissRequest = { showFontResetDialog = false },
+            renderInRootScaffold = false,
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(20.dp),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    TextButton(
-                        text = "取消",
-                        onClick = { showFontResetDialog = false },
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(
-                        text = "恢复",
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
-                        onClick = {
-                            showFontResetDialog = false
-                            updateEventFresh {
-                                it.copy(
-                                    fontScale = null,
-                                    fontWeight = null,
-                                    textColor = null,
-                                    textColorCustom = null,
-                                    fontStroke = null,
-                                    fontStrokeWidth = null,
-                                    strokeColor = null,
-                                    strokeColorCustom = null,
-                                    fontShadow = null,
-                                    shadowColor = null,
-                                    shadowColorCustom = null,
-                                    shadowBlur = null,
-                                    shadowAlpha = null,
-                                )
-                            }
-                            liveFontScale = 1f
-                            liveFontStroke = 2.5f
-                            liveShadowBlur = 8f
-                            liveShadowAlpha = 0.45f
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
+                TextButton(
+                    text = "取消",
+                    onClick = { showFontResetDialog = false },
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    text = "恢复",
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    onClick = {
+                        showFontResetDialog = false
+                        updateEventFresh {
+                            it.copy(
+                                fontScale = null,
+                                fontWeight = null,
+                                textColor = null,
+                                textColorCustom = null,
+                                fontStroke = null,
+                                fontStrokeWidth = null,
+                                strokeColor = null,
+                                strokeColorCustom = null,
+                                fontShadow = null,
+                                shadowColor = null,
+                                shadowColorCustom = null,
+                                shadowBlur = null,
+                                shadowAlpha = null,
+                            )
+                        }
+                        liveFontScale = 1f
+                        liveFontStroke = 2.5f
+                        liveShadowBlur = 8f
+                        liveShadowAlpha = 0.45f
+                    },
+                    modifier = Modifier.weight(1f),
+                )
             }
         }
 
@@ -1194,7 +1280,7 @@ fun EventDetailPage(
         OverlayDialog(
             title = "字体设置",
             summary = "自定义这张卡片的文字样式",
-            show = showFontDialog,
+            show = showFontDialog && !showFontResetDialog,
             onDismissRequest = { showFontDialog = false },
             renderInRootScaffold = false,
             modifier = Modifier.graphicsLayer {
@@ -1278,14 +1364,11 @@ fun EventDetailPage(
                         updateEventFresh { it.copy(fontStroke = checked) }
                     },
                 )
-                AnimatedVisibility(
-                    visible = fs.strokeOn,
-                    enter = expandVertically(tween(200)) + fadeIn(tween(200)),
-                    exit = shrinkVertically(tween(200)) + fadeOut(tween(200)),
-                ) {
-                    Column {
+                Column {
                         SliderPreference(
                             title = "描边宽度",
+                            summary = if (!fs.strokeOn) "请先开启文字描边" else null,
+                            enabled = fs.strokeOn,
                             value = liveFontStroke,
                             onValueChange = {
                                 activeSlider = ActiveSlider.FONT_STROKE
@@ -1300,7 +1383,8 @@ fun EventDetailPage(
                         )
                         OverlayDropdownPreference(
                             title = "描边颜色",
-                            summary = "自定义时在下方色板中选色",
+                            summary = if (fs.strokeOn) "自定义时在下方色板中选色" else "请先开启文字描边",
+                            enabled = fs.strokeOn,
                             items = StrokeColorItems,
                             selectedIndex = fs.strokeColorIdx,
                             renderInRootScaffold = false,
@@ -1309,7 +1393,7 @@ fun EventDetailPage(
                             },
                         )
                         AnimatedVisibility(
-                            visible = fs.strokeColorIdx == 3,
+                            visible = fs.strokeOn && fs.strokeColorIdx == 3,
                             enter = expandVertically(tween(200)) + fadeIn(tween(200)),
                             exit = shrinkVertically(tween(200)) + fadeOut(tween(200)),
                         ) {
@@ -1322,7 +1406,6 @@ fun EventDetailPage(
                                 },
                             )
                         }
-                    }
                 }
                 SwitchPreference(
                     title = "文字阴影",
@@ -1332,15 +1415,11 @@ fun EventDetailPage(
                         updateEventFresh { it.copy(fontShadow = checked) }
                     },
                 )
-                AnimatedVisibility(
-                    visible = fs.shadowOn,
-                    enter = expandVertically(tween(200)) + fadeIn(tween(200)),
-                    exit = shrinkVertically(tween(200)) + fadeOut(tween(200)),
-                ) {
-                    Column {
+                Column {
                         OverlayDropdownPreference(
                             title = "阴影颜色",
-                            summary = "自定义时在下方色板中选色",
+                            summary = if (fs.shadowOn) "自定义时在下方色板中选色" else "请先开启文字阴影",
+                            enabled = fs.shadowOn,
                             items = ShadowColorItems,
                             selectedIndex = fs.shadowColorIdx,
                             renderInRootScaffold = false,
@@ -1349,7 +1428,7 @@ fun EventDetailPage(
                             },
                         )
                         AnimatedVisibility(
-                            visible = fs.shadowColorIdx == 3,
+                            visible = fs.shadowOn && fs.shadowColorIdx == 3,
                             enter = expandVertically(tween(200)) + fadeIn(tween(200)),
                             exit = shrinkVertically(tween(200)) + fadeOut(tween(200)),
                         ) {
@@ -1364,6 +1443,8 @@ fun EventDetailPage(
                         }
                         SliderPreference(
                             title = "阴影模糊",
+                            summary = if (!fs.shadowOn) "请先开启文字阴影" else null,
+                            enabled = fs.shadowOn,
                             value = liveShadowBlur,
                             onValueChange = {
                                 activeSlider = ActiveSlider.FONT_SHADOW_BLUR
@@ -1378,6 +1459,8 @@ fun EventDetailPage(
                         )
                         SliderPreference(
                             title = "阴影浓度",
+                            summary = if (!fs.shadowOn) "请先开启文字阴影" else null,
+                            enabled = fs.shadowOn,
                             value = liveShadowAlpha,
                             onValueChange = {
                                 activeSlider = ActiveSlider.FONT_SHADOW_ALPHA
@@ -1390,7 +1473,6 @@ fun EventDetailPage(
                                 updateEventFresh { it.copy(shadowAlpha = liveShadowAlpha) }
                             },
                         )
-                    }
                 }
             }
         }
@@ -1405,38 +1487,15 @@ private fun BgModeRow(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
-    val view = LocalView.current
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = {
-                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                onClick()
-            })
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = MiuixTheme.colorScheme.primary,
-        )
-        Spacer(Modifier.width(12.dp))
-        Text(
-            text = label,
-            color = MiuixTheme.colorScheme.onSurface,
-            style = MiuixTheme.textStyles.body1,
-            modifier = Modifier.weight(1f),
-        )
-        if (selected) {
-            Icon(
-                imageVector = MiuixIcons.Ok,
-                contentDescription = null,
-                tint = MiuixTheme.colorScheme.primary,
-            )
-        }
-    }
+    RadioButtonPreference(
+        title = label,
+        selected = selected,
+        onClick = onClick,
+        radioButtonLocation = RadioButtonLocation.End,
+        startAction = {
+            Icon(imageVector = icon, contentDescription = null)
+        },
+    )
 }
 
 /**
@@ -1450,6 +1509,7 @@ private fun ActionButton(
     icon: ImageVector,
     label: String,
     onCardText: Color,
+    iconColor: Color,
     glassBackdrop: LayerBackdrop?,
     glassBlend: List<BlendColorEntry>,
     blurRadius: Float,
@@ -1501,7 +1561,7 @@ private fun ActionButton(
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                tint = if (glassBackdrop != null || liquidBackdrop != null) onCardText
+                tint = if (glassBackdrop != null || liquidBackdrop != null) iconColor
                 else fallbackContent,
             )
         }
@@ -1539,334 +1599,40 @@ private fun avgLuminance(bitmap: Bitmap): Float {
 }
 
 /**
- * Programmatically render a 1080x1620 share card that mirrors the detail
- * page's customized background:
- *  - Wallpaper mode: the actual photo, center-cropped, blurred (downscale +
- *    bilinear upscale — the detail page's blur look) with the user's dim
- *    scrim; a translucent frosted card over it; text colors flipped by the
- *    wallpaper luminance exactly like the live page.
- *  - Solid mode: a static snapshot of the About page's official OS3
- *    blend-color background with a solid card.
+ * Scale the fully rendered scene as a whole, keeping its viewport/crop and
+ * blur-to-content ratio. Only the signature is added using software Canvas;
+ * copying to ARGB_8888 first also handles hardware-backed snapshots safely.
  */
-/**
- * Static snapshot of the official Miuix OS3 blend-color background (the
- * About page effect). The AGSL RuntimeShader only runs inside the Compose
- * render pipeline, so this reproduces the shader math with plain pixel
- * work, mirroring OS3BgFrag.kt exactly:
- *  - 4 color blobs, each premultiplied by its alpha and smoothstep-blended
- *    by distance (smoothstep(rad, 0, d): 1 at the center, 0 at the radius);
- *  - the blended rgb is un-premultiplied, then desaturated and lightened
- *    by a perlin-noise mask (saturateOffset / lightOffset, t = 0 so the
- *    noise pattern is static);
- *  - composited (premultiplied over) on the theme surface color;
- *  - the gradient-noise ±5/255 dither to break up banding.
- *
- * Colors = the OS3 preset's first palette (colors1), points = the preset's
- * blob layout; computed at half resolution and bilinear-upscaled since
- * everything in this effect is smooth, low-frequency color.
- */
-private fun renderBlendBackground(w: Int, h: Int, isDarkTheme: Boolean): Bitmap {
-    val config = BgEffectConfig.get(DeviceType.PHONE, isDarkTheme, isOs3 = true)
-    val pts = config.points   // 4 blobs × (x, y, radius)
-    val cols = config.colors1 // 4 blobs × (r, g, b, a)
-    val lightOffset = config.lightOffset
-    val saturateOffset = config.saturateOffset
-    val noiseScale = 1.5f     // BgEffectPainter.U_NOISE_SCALE
-
-    val sw = w / 2
-    val sh = h / 2
-    val base = if (isDarkTheme) 0xFF242424.toInt() else 0xFFF7F7F7.toInt()
-    val baseR = ((base shr 16) and 0xFF) / 255f
-    val baseG = ((base shr 8) and 0xFF) / 255f
-    val baseB = (base and 0xFF) / 255f
-
-    fun fract(x: Float) = x - floor(x)
-
-    fun hash(x: Float, y: Float): Float {
-        val a = fract(x) * 0.13f
-        val b = fract(y) * 0.13f
-        val d = a * (b + 3.333f) + b * (a + 3.333f) + a * (a + 3.333f)
-        return fract((a + d + b + d) * (a + d))
-    }
-
-    fun perlin(x: Float, y: Float): Float {
-        val ix = floor(x)
-        val iy = floor(y)
-        val fx = x - ix
-        val fy = y - iy
-        val a = hash(ix, iy)
-        val b = hash(ix + 1f, iy)
-        val c = hash(ix, iy + 1f)
-        val d = hash(ix + 1f, iy + 1f)
-        val ux = fx * fx * (3f - 2f * fx)
-        val uy = fy * fy * (3f - 2f * fy)
-        return (a + (b - a) * ux) + (c - a) * uy * (1f - ux) + (d - b) * ux * uy
-    }
-
-    val pixels = IntArray(sw * sh)
-    for (j in 0 until sh) {
-        // The shader flips y: vUv.y = 1 - fragY / resolution.
-        val vy = 1f - j.toFloat() / sh
-        for (i in 0 until sw) {
-            val vx = i.toFloat() / sw
-
-            // Blend the 4 blobs (accumulating premultiplied mixes).
-            var cr = 0f
-            var cg = 0f
-            var cb = 0f
-            var ca = 0f
-            for (k in 0 until 4) {
-                val pa = cols[k * 4 + 3]
-                val pr = cols[k * 4] * pa
-                val pg = cols[k * 4 + 1] * pa
-                val pb = cols[k * 4 + 2] * pa
-                val dx = vx - pts[k * 3]
-                val dy = vy - pts[k * 3 + 1]
-                val t = (((pts[k * 3 + 2] - sqrt(dx * dx + dy * dy)) /
-                    pts[k * 3 + 2]).coerceIn(0f, 1f))
-                val pct = t * t * (3f - 2f * t)
-                cr += (pr - cr) * pct
-                cg += (pg - cg) * pct
-                cb += (pb - cb) * pct
-                ca += (pa - ca) * pct
-            }
-
-            // Un-premultiply.
-            if (ca > 1e-4f) {
-                cr /= ca
-                cg /= ca
-                cb /= ca
-            } else {
-                cr = 0f; cg = 0f; cb = 0f
-            }
-
-            // Perlin-noise desaturation + light offset (t = 0).
-            val n = perlin(vx * noiseScale, vy * noiseScale)
-            val on = n * n * (3f - 2f * n) // smoothstep(0, 1, n)
-            val mx = maxOf(cr, cg, cb)
-            val mn = minOf(cr, cg, cb)
-            val dlt = mx - mn
-            val v = mx
-            val s = if (mx > 1e-10f) dlt / mx else 0f
-            val hh = when {
-                dlt < 1e-10f -> 0f
-                mx == cr -> (((cg - cb) / dlt) / 6f + 1f) % 1f
-                mx == cg -> (((cb - cr) / dlt) + 2f) / 6f
-                else -> (((cr - cg) / dlt) + 4f) / 6f
-            }
-            val s2 = s * (1f - on * saturateOffset)
-            val i6 = floor(hh * 6f)
-            val f6 = hh * 6f - i6
-            val p = v * (1f - s2)
-            val q = v * (1f - s2 * f6)
-            val t2 = v * (1f - s2 * (1f - f6))
-            when (((i6.toInt() % 6) + 6) % 6) {
-                0 -> { cr = v; cg = t2; cb = p }
-                1 -> { cr = q; cg = v; cb = p }
-                2 -> { cr = p; cg = v; cb = t2 }
-                3 -> { cr = p; cg = q; cb = v }
-                4 -> { cr = t2; cg = p; cb = v }
-                else -> { cr = v; cg = p; cb = q }
-            }
-            cr += on * lightOffset
-            cg += on * lightOffset
-            cb += on * lightOffset
-
-            // Composite (premultiplied) over the theme surface.
-            val fr = (cr * ca + baseR * (1f - ca)).coerceIn(0f, 1f)
-            val fg = (cg * ca + baseG * (1f - ca)).coerceIn(0f, 1f)
-            val fb = (cb * ca + baseB * (1f - ca)).coerceIn(0f, 1f)
-
-            // Gradient-noise dither (±5/255), same hash as the shader.
-            val g = fract(52.9829189f * fract(i * 0.06711056f + j * 0.00583715f))
-            val dith = (10f / 255f) * g - 5f / 255f
-            pixels[j * sw + i] = (0xFF shl 24) or
-                (((fr + dith).coerceIn(0f, 1f) * 255f + 0.5f).toInt() shl 16) or
-                (((fg + dith).coerceIn(0f, 1f) * 255f + 0.5f).toInt() shl 8) or
-                ((fb + dith).coerceIn(0f, 1f) * 255f + 0.5f).toInt()
-        }
-    }
-    val small = Bitmap.createBitmap(sw, sh, Bitmap.Config.ARGB_8888)
-    small.setPixels(pixels, 0, sw, 0, 0, sw, sh)
-    return Bitmap.createScaledBitmap(small, w, h, true)
-}
-
-private fun renderShareCard(
-    title: String,
-    note: String?,
-    describe: String,
-    dayNum: Long,
-    dateLine: String,
-    statusLabel: String,
-    isPast: Boolean,
-    cardArgb: Long?,
-    wallpaper: Bitmap?,
-    bgDim: Float,
-    wallpaperLuminance: Float,
-    bgBlurCanvasPx: Float,
-    isDarkTheme: Boolean,
+internal fun createShareBitmap(
+    snapshot: Bitmap,
+    signatureColor: Int,
+    signatureSizePx: Float,
+    signatureBottomPx: Float,
 ): Bitmap {
-    val w = 1080
-    val h = 1620
-    val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-    val canvas = Canvas(bmp)
-
-    val custom = cardArgb?.let { Color(it) }
-
-    // ONE shared brightness decision, same rule as the live detail page:
-    // the wallpaper's luminance after the dim scrim.
-    val wallpaperTextDark =
-        wallpaper != null && wallpaperLuminance * (1f - bgDim) > 0.5f
-    val onCard = when {
-        wallpaper != null ->
-            if (wallpaperTextDark) 0xFF1B1B1F.toInt() else 0xFFFFFFFF.toInt()
-        custom != null && custom.luminance() > 0.5f -> 0xFF1B1B1F.toInt()
-        custom != null -> 0xFFFFFFFF.toInt()
-        else -> if (isDarkTheme) 0xFFFFFFFF.toInt() else 0xFF1B1B1F.toInt()
-    }
-    val onCardSummary = (onCard ushr 24 shl 24) or
-        (((onCard shr 16 and 0xFF) * 200 / 255) shl 16) or
-        (((onCard shr 8 and 0xFF) * 200 / 255) shl 8) or
-        ((onCard and 0xFF) * 200 / 255)
-    val accent = when {
-        wallpaper != null -> onCard
-        custom != null -> onCard
-        isPast -> 0xFF8A8A8E.toInt()
-        else -> 0xFF3482FF.toInt()
-    }
-    val pillFg = when {
-        wallpaper != null -> onCard
-        custom != null -> onCard
-        isPast -> 0xFF8A8A8E.toInt()
-        else -> 0xFF3482FF.toInt()
-    }
-    // Frosted card fill over a wallpaper mirrors the live glass tint:
-    // dark glass over bright photos, light glass over dark ones.
-    val cardColor = when {
-        wallpaper != null ->
-            if (wallpaperTextDark) 0x38000000 else 0x2EFFFFFF
-        else -> (custom ?: if (isDarkTheme) Color(0xFF242424) else Color.White).toArgb()
-    }
-
-    if (wallpaper != null) {
-        // Center-crop the wallpaper to the card canvas aspect, then blur by
-        // downscaling (box-blur approximation, scaled by the user's
-        // background-blur slider) and stretching back with bilinear
-        // filtering — mirrors the detail page's blurred wallpaper look.
-        runCatching {
-            val bw = wallpaper.width
-            val bh = wallpaper.height
-            val cropW = (w / maxOf(w / bw.toFloat(), h / bh.toFloat()))
-                .toInt().coerceIn(1, bw)
-            val cropH = (h / maxOf(w / bw.toFloat(), h / bh.toFloat()))
-                .toInt().coerceIn(1, bh)
-            val crop = Bitmap.createBitmap(
-                wallpaper,
-                ((bw - cropW) / 2).toInt().coerceIn(0, bw - cropW),
-                ((bh - cropH) / 2).toInt().coerceIn(0, bh - cropH),
-                cropW,
-                cropH,
-            )
-            val f = (bgBlurCanvasPx / 2f).coerceAtLeast(1f)
-            val small = if (f > 1f) {
-                Bitmap.createScaledBitmap(
-                    crop,
-                    (cropW / f).toInt().coerceAtLeast(1),
-                    (cropH / f).toInt().coerceAtLeast(1),
-                    true,
-                )
-            } else {
-                crop
-            }
-            val wallPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
-            canvas.drawBitmap(small, null, android.graphics.RectF(0f, 0f, w.toFloat(), h.toFloat()), wallPaint)
-        }
-        // User's dim scrim.
-        if (bgDim > 0.01f) {
-            canvas.drawRect(
-                0f, 0f, w.toFloat(), h.toFloat(),
-                Paint().apply { color = (bgDim * 255).toInt().shl(24) },
-            )
-        }
-    } else {
-        // Static snapshot of the About page's official OS3 blend-color
-        // background. The AGSL RuntimeShader only runs inside the Compose
-        // render pipeline, so the share card reproduces its math with
-        // plain Canvas pixel work (see renderBlendBackground).
-        val blend = renderBlendBackground(w, h, isDarkTheme)
+    val outputWidth = minOf(1080, snapshot.width)
+    val scale = outputWidth.toFloat() / snapshot.width
+    val outputHeight = (snapshot.height * scale).roundToInt().coerceAtLeast(1)
+    val software = checkNotNull(snapshot.copy(Bitmap.Config.ARGB_8888, false))
+    try {
+        val output = Bitmap.createBitmap(outputWidth, outputHeight, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(output)
         canvas.drawBitmap(
-            blend, null,
-            android.graphics.RectF(0f, 0f, w.toFloat(), h.toFloat()),
-            Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG),
+            software, null,
+            android.graphics.RectF(0f, 0f, outputWidth.toFloat(), outputHeight.toFloat()),
+            Paint(Paint.FILTER_BITMAP_FLAG),
         )
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = signatureColor
+            textSize = signatureSizePx * scale
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.DEFAULT
+        }
+        canvas.drawText(
+            "HyperDay", outputWidth / 2f,
+            outputHeight - signatureBottomPx * scale, paint,
+        )
+        return output
+    } finally {
+        software.recycle()
     }
-
-    // Card
-    val cardL = 90f
-    val cardT = 210f
-    val cardR = 990f
-    val cardB = 1410f
-    val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cardColor }
-    canvas.drawRoundRect(cardL, cardT, cardR, cardB, 56f, 56f, cardPaint)
-
-    fun textPaint(size: Float, bold: Boolean, color: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        this.color = color
-        textSize = size
-        textAlign = Paint.Align.CENTER
-        typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-    }
-
-    val cx = w / 2f
-
-    // Status pill
-    val pillTextPaint = textPaint(36f, true, pillFg)
-    val pillTextWidth = pillTextPaint.measureText(statusLabel)
-    val pillW = pillTextWidth + 64f
-    val pillH = 72f
-    val pillL = cx - pillW / 2f
-    val pillT = cardT + 90f
-    val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pillFg and 0x00FFFFFF or 0x1F000000 }
-    canvas.drawRoundRect(pillL, pillT, pillL + pillW, pillT + pillH, pillH / 2f, pillH / 2f, pillPaint)
-    canvas.drawText(statusLabel, cx, pillT + 47f, pillTextPaint)
-
-    // Title
-    canvas.drawText(title, cx, cardT + 260f, textPaint(56f, true, onCard))
-
-    // Note (optional)
-    if (!note.isNullOrBlank()) {
-        canvas.drawText(note, cx, cardT + 330f, textPaint(38f, false, onCardSummary))
-    }
-
-    // Describe line
-    canvas.drawText(describe, cx, cardT + 400f, textPaint(40f, false, onCardSummary))
-
-    // Big day number + unit
-    val dayPaint = textPaint(220f, true, accent)
-    val dayWidth = dayPaint.measureText(dayNum.toString())
-    val dayX = cx - 30f
-    canvas.drawText(dayNum.toString(), dayX, cardT + 670f, dayPaint)
-    val unitPaint = textPaint(60f, true, accent)
-    canvas.drawText("天", dayX + dayWidth / 2f + 70f, cardT + 670f, unitPaint)
-
-    // Hairline divider
-    val dividerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = onCardSummary and 0x00FFFFFF or 0x40000000
-        strokeWidth = 3f
-    }
-    canvas.drawLine(cx - 300f, cardT + 745f, cx + 300f, cardT + 745f, dividerPaint)
-
-    // Start date block
-    canvas.drawText("起始日", cx, cardT + 815f, textPaint(34f, false, onCardSummary))
-    canvas.drawText(dateLine, cx, cardT + 880f, textPaint(46f, true, onCard))
-
-    // Signature below the card, tinted for contrast with the background.
-    val signatureColor = when {
-        wallpaper != null ->
-            if (wallpaperTextDark) 0xB31B1B1F.toInt() else 0xB3FFFFFF.toInt()
-        isDarkTheme -> 0xB3FFFFFF.toInt()
-        else -> 0xB31B1B1F.toInt()
-    }
-    canvas.drawText("HyperDay", cx, 1520f, textPaint(44f, true, signatureColor))
-
-    return bmp
 }

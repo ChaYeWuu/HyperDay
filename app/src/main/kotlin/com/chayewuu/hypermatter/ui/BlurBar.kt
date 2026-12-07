@@ -3,6 +3,7 @@
 
 package com.chayewuu.hypermatter.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -10,16 +11,14 @@ import androidx.compose.ui.graphics.RectangleShape
 import top.yukonga.miuix.kmp.blur.BlendColorEntry
 import top.yukonga.miuix.kmp.blur.BlurDefaults
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
-import top.yukonga.miuix.kmp.blur.ProgressiveBlur
 import top.yukonga.miuix.kmp.blur.isRuntimeShaderSupported
-import top.yukonga.miuix.kmp.blur.progressiveTextureBlur
+import top.yukonga.miuix.kmp.blur.textureBlur
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * Official Miuix example blur helpers (utils/PageUtils.kt), ported for this
- * app: a top bar with a progressive (gradient) backdrop blur, strongest at
- * the status-bar edge and fading to clear at the bar's bottom edge.
+ * Shared ordinary-bar material: 25dp backdrop blur and an 80% theme surface
+ * scrim. The recorded content is a sibling of this bar, never its controls.
  *
  * Usage pattern:
  * ```
@@ -48,11 +47,9 @@ fun rememberBlurBackdrop(): LayerBackdrop? {
 }
 
 /**
- * Wraps a top app bar with the official progressive blur: full-strength blur
- * at the top edge ramping to pixel-sharp at the bottom edge (curve 2.2f,
- * radius 10dp, surface 30% scrim — the official example's progressive-bar
- * preset). Content must be recorded into [backdrop] via
- * `Modifier.layerBackdrop(backdrop)`.
+ * Paints only the backdrop behind the bar, including its status-bar inset.
+ * Content must be recorded into [backdrop] via `Modifier.layerBackdrop`.
+ * A solid theme surface is used when backdrop effects are unavailable.
  */
 @Composable
 fun BlurredBar(
@@ -61,19 +58,18 @@ fun BlurredBar(
 ) {
     Box(
         modifier = if (backdrop != null) {
-            Modifier.progressiveTextureBlur(
+            Modifier.textureBlur(
                 backdrop = backdrop,
                 shape = RectangleShape,
-                gradient = ProgressiveBlur.Top.copy(curve = 2.2f),
-                blurRadius = 10f,
+                blurRadius = 25f,
                 colors = BlurDefaults.blurColors(
                     blendColors = listOf(
-                        BlendColorEntry(color = MiuixTheme.colorScheme.surface.copy(0.3f)),
+                        BlendColorEntry(color = MiuixTheme.colorScheme.surface.copy(alpha = 0.8f)),
                     ),
                 ),
             )
         } else {
-            Modifier
+            Modifier.background(MiuixTheme.colorScheme.surface)
         },
     ) {
         content()
