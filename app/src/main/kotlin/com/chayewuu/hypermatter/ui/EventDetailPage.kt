@@ -305,8 +305,18 @@ fun EventDetailPage(
         },
         key1 = event.wallpaperUri,
     ) {
-        val uriStr = event.wallpaperUri ?: return@produceState
-        if (wallpaperCache.get(uriStr) != null) return@produceState
+        val uriStr = event.wallpaperUri
+        if (uriStr == null) {
+            value = null
+            return@produceState
+        }
+        wallpaperCache.get(uriStr)?.let {
+            value = it
+            return@produceState
+        }
+        // produceState retains its State across key changes. Explicitly
+        // replace the previous Uri's image rather than exporting it as new.
+        value = wallpaperThumbCache.get(uriStr)
         val decoded = withContext(Dispatchers.IO) {
             runCatching {
                 val uri = Uri.parse(uriStr)
