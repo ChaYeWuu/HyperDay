@@ -13,9 +13,11 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class WidgetCardLayoutTest {
     @Test fun numberAndDirectionOwnSeparateFullWidthRows() {
         val context = RuntimeEnvironment.getApplication()
@@ -72,8 +74,10 @@ class WidgetCardLayoutTest {
                     val group = number.parent as LinearLayout
                     assertTrue(label, title.top >= card.paddingTop)
                     assertTrue(label, group.bottom <= card.height - card.paddingBottom)
-                    assertTrue(label, number.baseline + number.paint.fontMetrics.top >= -1f)
-                    assertTrue(label, number.baseline + number.paint.fontMetrics.bottom <= number.height + 1f)
+                    val metrics = number.paint.fontMetrics
+                    val fontBounds = "$label baseline=${number.baseline} top=${metrics.top} bottom=${metrics.bottom} height=${number.height} size=${number.textSize}"
+                    assertTrue(fontBounds, number.baseline + metrics.top >= -1f)
+                    assertTrue(fontBounds, number.baseline + metrics.bottom <= number.height + 1f)
                     }
                 }
             }
