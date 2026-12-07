@@ -6,6 +6,8 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -379,13 +381,15 @@ private fun EventCard(
     val effectiveDay = DateUtils.presentationEpochDay(event, elapsedBasis)
     val dayNum = kotlin.math.abs(effectiveDay - DateUtils.todayEpochDay())
     val isPast = elapsedBasis || DateUtils.isPastEvent(event)
-    val targetDate = DateUtils.formatTargetDate(event, effectiveDay)
-    // Selected-calendar target date only. The lunar reading already carries
-    // the calendar, so no repeat label is appended (it duplicated it).
+    // Switching the right-hand count must not replace the anniversary's
+    // original date on the left or shift its descriptive content.
+    val displayedDate = if (event.category == CategoryStore.ID_ANNIVERSARY) event.epochDay else effectiveDay
+    val targetDate = DateUtils.formatTargetDate(event, displayedDate)
+    // Selected-calendar date only; the lunar reading already carries its calendar.
     val dateLine = if (DateUtils.isLunarCalendar(event)) {
         targetDate
     } else {
-        "$targetDate ${DateUtils.weekdayLabel(effectiveDay)}"
+        "$targetDate ${DateUtils.weekdayLabel(displayedDate)}"
     }
 
     val view = LocalView.current
@@ -419,15 +423,18 @@ private fun EventCard(
                 Column(
                     modifier = Modifier.weight(1f),
                 ) {
-                    Text(
-                        text = event.title,
-                        color = MiuixTheme.colorScheme.onSurface,
-                        style = MiuixTheme.textStyles.subtitle,
-                        fontWeight = FontWeight.Medium,
-                    )
-                    if (categoryName != null) {
-                        Spacer(Modifier.height(4.dp))
-                        CategoryTag(name = categoryName)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = event.title,
+                            color = MiuixTheme.colorScheme.onSurface,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (categoryName != null) {
+                            Spacer(Modifier.width(6.dp))
+                            CategoryTag(name = categoryName)
+                        }
                     }
                     Spacer(Modifier.height(4.dp))
                     Text(
@@ -444,12 +451,6 @@ private fun EventCard(
                             style = MiuixTheme.textStyles.body2,
                         )
                     }
-                    if (canShowElapsed) {
-                        TextButton(
-                            text = stringResource(if (elapsedBasis) R.string.count_basis_show_next else R.string.count_basis_show_elapsed),
-                            onClick = { showNextAnniversary = !showNextAnniversary },
-                        )
-                    }
                     if (!event.note.isNullOrBlank()) {
                         Spacer(Modifier.height(2.dp))
                         Text(
@@ -460,28 +461,39 @@ private fun EventCard(
                     }
                 }
 
-                // One numeric focal point, with direction readable even
-                // outside its group. Keep the existing tap-to-convert action.
+                // One focal count: anniversary taps switch elapsed/next;
+                // long-press preserves unit conversion without extra controls.
                 Column(
                     horizontalAlignment = Alignment.End,
                     verticalArrangement = Arrangement.Center,
                     modifier = Modifier
                         .heightIn(min = 96.dp * LocalDensity.current.fontScale)
-                        .widthIn(max = 176.dp)
-                        // Reserve the same width for all units, otherwise a longer
-                        // span squeezes the title and changes the entire row height.
-                        .fillMaxWidth(0.48f)
+                        // Restore the original content-sized width instead of a
+                        // fixed fraction. Converted spans stay on a single line.
+                        .widthIn(max = 160.dp)
                         .padding(start = 12.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .clickable(enabled = dayNum != 0L) {
-                            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                            countdownUnit = countdownUnit.next()
-                        }
+                        .combinedClickable(
+                            enabled = canShowElapsed || dayNum != 0L,
+                            onClickLabel = if (canShowElapsed) stringResource(
+                                if (elapsedBasis) R.string.count_basis_show_next else R.string.count_basis_show_elapsed,
+                            ) else null,
+                            onClick = {
+                                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                                if (canShowElapsed) showNextAnniversary = !showNextAnniversary
+                                else countdownUnit = countdownUnit.next()
+                            },
+                            onLongClickLabel = if (canShowElapsed) stringResource(R.string.count_basis_change_unit) else null,
+                            onLongClick = if (canShowElapsed) ({
+                                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                countdownUnit = countdownUnit.next()
+                            }) else null,
+                        )
                         .padding(horizontal = 4.dp, vertical = 2.dp),
                 ) {
-                    if (elapsedBasis) {
+                    if (canShowElapsed) {
                         Text(
-                            text = stringResource(R.string.count_basis_elapsed),
+                            text = stringResource(if (elapsedBasis) R.string.count_basis_already else R.string.count_basis_next),
                             color = dayColor,
                             style = MiuixTheme.textStyles.footnote1,
                         )
@@ -490,20 +502,25 @@ private fun EventCard(
                         modifier = Modifier.heightIn(min = 52.dp * LocalDensity.current.fontScale),
                         contentAlignment = Alignment.CenterEnd,
                     ) {
-                    Text(
-                        text = when {
-                            dayNum == 0L && !elapsedBasis -> stringResource(R.string.countdown_today)
-                            else -> DateUtils.formatCountSpan(LocalDate.ofEpochDay(effectiveDay), countdownUnit)
-                        },
-                        color = dayColor,
-                        // Preserve the existing large-number scale; words and
-                        // converted spans use the theme's smaller title role.
-                        style = MiuixTheme.textStyles.title2,
-                        fontSize = if (dayNum != 0L && countdownUnit == CountdownUnit.DAYS) 36.sp
-                            else MiuixTheme.textStyles.title2.fontSize,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.End,
-                    )
+                        Text(
+                            text = when {
+                                dayNum == 0L && !elapsedBasis -> stringResource(R.string.countdown_today)
+                                else -> DateUtils.formatCountSpan(LocalDate.ofEpochDay(effectiveDay), countdownUnit)
+                            },
+                            color = dayColor,
+                            // Preserve the existing large-number scale; words and
+                            // converted spans use the theme's smaller title role.
+                            style = MiuixTheme.textStyles.title2,
+                            autoSize = TextAutoSize.StepBased(
+                                minFontSize = 14.sp,
+                                maxFontSize = if (countdownUnit == CountdownUnit.DAYS && dayNum != 0L) 36.sp
+                                    else MiuixTheme.textStyles.title2.fontSize,
+                            ),
+                            maxLines = 1,
+                            softWrap = false,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.End,
+                        )
                     }
                     if (dayNum != 0L || elapsedBasis) {
                         Text(

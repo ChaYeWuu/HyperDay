@@ -24,6 +24,8 @@ fun CategoryTag(name: String, modifier: Modifier = Modifier) {
             color = MiuixTheme.colorScheme.onTertiaryContainer,
             style = MiuixTheme.textStyles.footnote1,
             fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            softWrap = false,
         )
     }
 }

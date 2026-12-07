@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
-import android.view.HapticFeedbackConstants
 import android.view.RoundedCorner
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -14,6 +13,8 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -96,7 +97,6 @@ import top.yukonga.miuix.kmp.basic.NavigationBar
 import top.yukonga.miuix.kmp.basic.NavigationBarItem
 import top.yukonga.miuix.kmp.basic.NavigationItem
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import com.chayewuu.hypermatter.ui.AppIcons
@@ -506,7 +506,6 @@ private fun MainTabs(
     val isWideWindow = widthDp >= 840f ||
         (widthDp >= 600f && heightDp > 0f && heightDp / widthDp < 1.2f)
     val viewModel = LocalEventViewModel.current
-    val view = LocalView.current
 
     // Home's category filter is hoisted here so a new event can inherit it
     // from BOTH triggers: the classic in-page FAB and the liquid-glass +
@@ -542,9 +541,8 @@ private fun MainTabs(
 
     val titles = listOf("HyperDay", "小工具", "设置")
 
-    // Page canvas: `surface` (light: #F7F7F7 gray canvas + white cards;
-    // dark: black canvas + #242424 cards). The shared ordinary top-bar
-    // material samples scrolling content, with a solid surface fallback.
+    // Page canvas: `surface` (light gray / dark black). This shell backdrop
+    // feeds only the fixed navigation; each moving page records its own bar.
     val backdrop = rememberBlurBackdrop()
     // Legacy card glass still samples a separate flat canvas. Native Miuix
     // navigation samples the ordinary Miuix backdrop, outside its recording.
@@ -566,23 +564,9 @@ private fun MainTabs(
 
     Scaffold(
         containerColor = MiuixTheme.colorScheme.surface,
-        topBar = {
-            BlurredBar(backdrop) {
-                val barColor = if (backdrop != null) Color.Transparent else MiuixTheme.colorScheme.surface
-                AnimatedContent(
-                    targetState = pagerState.currentPage to isWideWindow,
-                    transitionSpec = { fadeIn() togetherWith fadeOut() },
-                    label = "tabTopBar",
-                ) { (page, wide) ->
-                    TopAppBar(
-                        title = titles[page],
-                        color = barColor,
-                        expandable = !wide,
-                        scrollBehavior = tabScrollBehaviors[page],
-                    )
-                }
-            }
-        },
+        // Each pager destination owns its top bar, so title and content travel
+        // together during a drag, as in the upstream example. Only nav is fixed.
+        contentWindowInsets = WindowInsets(0),
         bottomBar = {
             // Layout and material are independent. Native upstream components
             // supply their own selection, press and glass animations.
@@ -645,34 +629,61 @@ private fun MainTabs(
                     state = pagerState,
                     modifier = Modifier.fillMaxSize(),
                     overscrollEffect = null,
+                    verticalAlignment = androidx.compose.ui.Alignment.Top,
                 ) { page ->
-                    when (page) {
-                        0 -> HomePage(
-                            contentPadding = paddingValues,
-                            scrollBehavior = homeScrollBehavior,
-                            onOpenEvent = onOpenEvent,
-                            onAddClick = { openAddSheet(homeSelectedCategory) },
-                            // FAB stays consistent across all four navigation combinations.
-                            showFab = true,
-                            selectedCategory = homeSelectedCategory,
-                            onSelectedCategoryChange = { homeSelectedCategory = it },
+                    val pageBackdrop = rememberBlurBackdrop()
+                    Scaffold(
+                        modifier = Modifier.fillMaxSize(),
+                        containerColor = MiuixTheme.colorScheme.surface,
+                        topBar = {
+                            BlurredBar(pageBackdrop) {
+                                TopAppBar(
+                                    title = titles[page],
+                                    color = if (pageBackdrop != null) Color.Transparent else MiuixTheme.colorScheme.surface,
+                                    expandable = !isWideWindow,
+                                    scrollBehavior = tabScrollBehaviors[page],
+                                )
+                            }
+                        },
+                    ) { pagePadding ->
+                        val contentPadding = PaddingValues(
+                            top = pagePadding.calculateTopPadding(),
+                            bottom = maxOf(pagePadding.calculateBottomPadding(), paddingValues.calculateBottomPadding()),
                         )
-                        1 -> ToolsPage(
-                            contentPadding = paddingValues,
-                            scrollBehavior = toolsScrollBehavior,
-                            onOpenDeerTracker = onOpenDeerTracker,
-                        )
-                        2 -> SettingsPage(
-                            contentPadding = paddingValues,
-                            scrollBehavior = settingsScrollBehavior,
-                            onOpenAbout = onOpenAbout,
-                            onOpenTheme = onOpenTheme,
-                            onOpenWidget = onOpenWidget,
-                            onOpenCalendarSync = onOpenCalendarSync,
-                            onOpenCategory = onOpenCategory,
-                            onOpenReminder = onOpenReminder,
-                            onOpenUpdate = onOpenUpdate,
-                        )
+                        Box(
+                            Modifier.fillMaxSize().then(
+                                if (pageBackdrop != null) Modifier.layerBackdrop(pageBackdrop) else Modifier,
+                            ),
+                        ) {
+                            when (page) {
+                                0 -> HomePage(
+                                    contentPadding = contentPadding,
+                                    scrollBehavior = homeScrollBehavior,
+                                    onOpenEvent = onOpenEvent,
+                                    onAddClick = { openAddSheet(homeSelectedCategory) },
+                                    // FAB stays consistent across all four navigation combinations.
+                                    showFab = true,
+                                    selectedCategory = homeSelectedCategory,
+                                    onSelectedCategoryChange = { homeSelectedCategory = it },
+                                )
+                                1 -> ToolsPage(
+                                    contentPadding = contentPadding,
+                                    scrollBehavior = toolsScrollBehavior,
+                                    onOpenDeerTracker = onOpenDeerTracker,
+                                )
+                                2 -> SettingsPage(
+                                    contentPadding = contentPadding,
+                                    scrollBehavior = settingsScrollBehavior,
+                                    onOpenAbout = onOpenAbout,
+                                    onOpenTheme = onOpenTheme,
+                                    onOpenWidget = onOpenWidget,
+                                    onOpenCalendarSync = onOpenCalendarSync,
+                                    onOpenCategory = onOpenCategory,
+                                    onOpenReminder = onOpenReminder,
+                                    onOpenUpdate = onOpenUpdate,
+                                )
+                            }
+                        }
                     }
                 }
             }

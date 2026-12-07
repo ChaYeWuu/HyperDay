@@ -26,11 +26,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -96,9 +94,6 @@ import top.yukonga.miuix.kmp.utils.scrollEndHaptic
  *  - 已添加的小部件: every installed card/minimal instance is listed with its
  *    current binding; tapping 配置 opens that instance's config activity, so
  *    each one is bound independently.
- *  - 旧版默认绑定: the legacy global card default, kept only for old card
- *    widgets that were never individually configured. Explicit per-instance
- *    auto never follows this value.
  */
 @Composable
 fun WidgetPage(
@@ -107,13 +102,6 @@ fun WidgetPage(
     val viewModel = LocalEventViewModel.current
     val events by viewModel.events.collectAsState()
     val context = LocalContext.current
-
-    // Legacy global default (card-only). New per-instance bindings live in
-    // the config activity and are unaffected by this state.
-    var selectedId by remember { mutableStateOf(WidgetPrefs.getSingleEventId(context)) }
-    LaunchedEffect(events) {
-        if (selectedId != null && events.none { it.id == selectedId }) selectedId = null
-    }
 
     // Installed widget instances. Recomputed when a config activity returns.
     val appWidgetManager = remember(context) { AppWidgetManager.getInstance(context) }
@@ -204,7 +192,7 @@ fun WidgetPage(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 CardWidgetPreview(
-                                    event = selectedEvent(events, selectedId),
+                                    event = feed.firstOrNull(),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         // Square card preview (no 距离 tag).
@@ -373,61 +361,6 @@ fun WidgetPage(
                         )
                     }
 
-                    item {
-                        Spacer(Modifier.height(12.dp))
-                        SmallTitle(text = stringResource(R.string.widget_page_legacy_title))
-                        LiquidGlassCard(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp),
-                        ) {
-                            // Auto row: nearest upcoming (or nearest past).
-                            SelectRow(
-                                title = stringResource(R.string.widget_config_auto),
-                                summary = stringResource(
-                                    R.string.widget_config_auto_summary,
-                                ),
-                                selected = selectedId == null,
-                                onClick = {
-                                    selectedId = null
-                                    WidgetPrefs.setSingleEventId(context, null)
-                                    CardWidget.push(context)
-                                    installedVersion++
-                                },
-                            )
-                            events.forEach { event ->
-                                SelectRow(
-                                    title = event.title,
-                                    summary = DateUtils.describe(event),
-                                    selected = selectedId == event.id,
-                                    onClick = {
-                                        selectedId = event.id
-                                        WidgetPrefs.setSingleEventId(context, event.id)
-                                        CardWidget.push(context)
-                                        installedVersion++
-                                    },
-                                )
-                            }
-                            if (events.isEmpty()) {
-                                Text(
-                                    text = stringResource(R.string.widget_config_no_events),
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                    fontSize = 14.sp,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                                )
-                            }
-                        }
-                        Text(
-                            text = stringResource(R.string.widget_page_legacy_summary),
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            fontSize = 12.sp,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 28.dp, vertical = 8.dp),
-                        )
-                    }
                 }
             }
         }
@@ -438,17 +371,6 @@ private fun countModeLabel(mode: WidgetCountMode): Int = when (mode) {
     WidgetCountMode.FOLLOW_EVENT -> R.string.widget_count_follow
     WidgetCountMode.NEXT_OCCURRENCE -> R.string.widget_count_next
     WidgetCountMode.ELAPSED -> R.string.widget_count_elapsed
-}
-
-/** The pinned event if it still exists, else the auto pick. */
-private fun selectedEvent(
-    events: List<CountdownEvent>,
-    selectedId: String?,
-): CountdownEvent? {
-    return selectedId?.let { id -> events.firstOrNull { it.id == id } }
-        ?: events.filter { !DateUtils.isPastEvent(it) }
-            .minByOrNull { DateUtils.effectiveEpochDay(it) }
-        ?: events.maxByOrNull { DateUtils.effectiveEpochDay(it) }
 }
 
 // ---------------------------------------------------------------------------
@@ -565,9 +487,9 @@ private fun CenteredDayNumber(
     } else {
         val count = widgetCount(event)
         val direction = dayDirection(count.difference)
-        Row(
-            modifier = modifier,
-            verticalAlignment = Alignment.Bottom,
+        Column(
+            modifier = modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
                 text = if (direction == DayDirection.TODAY) {
@@ -590,7 +512,8 @@ private fun CenteredDayNumber(
                     ),
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     fontSize = 14.sp,
-                    modifier = Modifier.padding(start = 6.dp, bottom = 6.dp),
+                    maxLines = 1,
+                    modifier = Modifier.padding(top = 2.dp),
                 )
             }
         }
@@ -603,19 +526,19 @@ private fun CardWidgetPreview(
     modifier: Modifier = Modifier,
 ) {
     // Square 2x2 card preview mirroring widget_card.xml: no 距离 tag,
-    // centered title/date/day-number, symmetric 16dp padding.
+    // centered title/date/day-number and separate direction line.
     ScaledWidgetBox(designWidth = 185.dp, designHeight = 185.dp, modifier = modifier) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(16.dp),
+                .padding(12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
             PreviewHeader(event)
             CenteredDayNumber(
                 event = event,
-                modifier = Modifier.padding(top = 14.dp),
+                modifier = Modifier.padding(top = 8.dp),
             )
         }
     }
@@ -657,8 +580,7 @@ private fun PreviewHeader(event: CountdownEvent?) {
             },
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             fontSize = 12.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            maxLines = 2,
             textAlign = TextAlign.Center,
             modifier = Modifier
                 .fillMaxWidth()
@@ -1034,45 +956,5 @@ private fun WidgetInstanceRow(
             fontSize = 14.sp,
             modifier = Modifier.padding(start = 12.dp),
         )
-    }
-}
-
-/** One selectable event row (auto row or a pinned event). */
-@Composable
-private fun SelectRow(
-    title: String,
-    summary: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 13.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                color = MiuixTheme.colorScheme.onSurface,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Medium,
-            )
-            Text(
-                text = summary,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                fontSize = 13.sp,
-                modifier = Modifier.padding(top = 2.dp),
-            )
-        }
-        androidx.compose.animation.AnimatedVisibility(visible = selected) {
-            Icon(
-                imageVector = AppIcons.Ok,
-                contentDescription = "已选择",
-                tint = MiuixTheme.colorScheme.primary,
-                modifier = Modifier.padding(start = 12.dp),
-            )
-        }
     }
 }

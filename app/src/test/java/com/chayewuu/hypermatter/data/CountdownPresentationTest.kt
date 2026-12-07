@@ -76,6 +76,19 @@ class CountdownPresentationTest {
         assertEquals(future.epochDay, DateUtils.presentationEpochDay(future, false, now))
     }
 
+    @Test fun anniversaryCanToggleBasisWithoutChangingTheChosenUnit() {
+        val anniversary = event(LocalDate.of(2020, 12, 21)).copy(
+            category = CategoryStore.ID_ANNIVERSARY,
+        )
+        val elapsedDay = DateUtils.presentationEpochDay(anniversary, true, now)
+        val nextDay = DateUtils.presentationEpochDay(anniversary, false, now)
+        assertEquals(anniversary.epochDay, elapsedDay)
+        assertEquals(LocalDate.of(2026, 12, 21).toEpochDay(), nextDay)
+        assertEquals("71个月16天", DateUtils.formatCountSpan(LocalDate.ofEpochDay(elapsedDay), CountdownUnit.MONTHS, now))
+        assertEquals("0个月14天", DateUtils.formatCountSpan(LocalDate.ofEpochDay(nextDay), CountdownUnit.MONTHS, now))
+        assertEquals(elapsedDay, DateUtils.presentationEpochDay(anniversary, true, now))
+    }
+
     @Test fun birthdayShowsZodiacBeforeAge() {
         val birth = LocalDate.of(2004, 11, 4)
         val event = event(birth).copy(

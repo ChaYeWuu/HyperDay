@@ -1,7 +1,6 @@
 package com.chayewuu.hypermatter.widget
 
 import android.appwidget.AppWidgetManager
-import android.content.ComponentName
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -81,25 +80,10 @@ abstract class WidgetConfigActivityBase : ComponentActivity() {
         enableEdgeToEdge()
         val activity = this
         val manager = AppWidgetManager.getInstance(this)
-        val component = when (widgetKind) {
-            WidgetKind.CARD -> ComponentName(this, CardWidget::class.java)
-            WidgetKind.MINIMAL -> ComponentName(this, MinimalWidget::class.java)
-        }
-        val existing = manager.getAppWidgetIds(component).contains(appWidgetId)
-        val rawBinding = WidgetPrefs.getInstanceBinding(this, appWidgetId)
-        val initialEventId = when {
-            rawBinding == null ->
-                // Existing unbound card widgets keep the legacy global
-                // default. A newly added widget starts in auto mode so it
-                // does not silently inherit the old global setting.
-                if (widgetKind == WidgetKind.CARD && existing) {
-                    WidgetPrefs.getSingleEventId(this)
-                } else {
-                    null
-                }
-            rawBinding == WidgetPrefs.BINDING_AUTO -> null
-            else -> rawBinding
-        }
+        WidgetPrefs.migrateLegacyCardBindings(this)
+        val initialEventId = WidgetPrefs.resolveInstanceBinding(
+            WidgetPrefs.getInstanceBinding(this, appWidgetId),
+        )
         setContent {
             val settings = remember { SettingsStore(applicationContext) }
             val colorMode by settings.colorMode.collectAsState()
@@ -175,8 +159,8 @@ private fun WidgetConfigScreen(
             .sortedByDescending { DateUtils.effectiveEpochDay(it) }
         upcoming + past
     }
-    // A stored event id that no longer exists (or a legacy default pointing
-    // at a deleted event) starts in auto mode. Saveable so an unconfirmed
+    // A stored event id that no longer exists starts in auto mode.
+    // Saveable so an unconfirmed
     // selection survives a configuration change.
     var selectedId by rememberSaveable {
         mutableStateOf(initialEventId?.takeIf { id -> events.any { it.id == id } })

@@ -25,6 +25,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -269,7 +270,8 @@ fun EventDetailPage(
     // "恢复默认" asks for confirmation first — one tap wipes the whole
     // font customization of the card.
     var showFontResetDialog by remember { mutableStateOf(false) }
-    // Cycle days -> weeks/days -> months/days without changing the target.
+    // Other events tap to convert units; anniversaries tap elapsed/next
+    // and long-press to convert units, without adding visible controls.
     var countdownUnit by remember(event.id) { mutableStateOf(CountdownUnit.DAYS) }
 
     val canShowElapsed = DateUtils.usesElapsedAnniversary(event)
@@ -771,13 +773,6 @@ fun EventDetailPage(
                                 style = MiuixTheme.textStyles.footnote1,
                             )
                         }
-                        if (canShowElapsed) {
-                            TextButton(
-                                text = stringResource(if (elapsedBasis) R.string.count_basis_show_next else R.string.count_basis_show_elapsed),
-                                onClick = { showNextAnniversary = !showNextAnniversary },
-                                modifier = Modifier.graphicsLayer { alpha = if (hideShareChrome) 0f else 1f },
-                            )
-                        }
                         Spacer(Modifier.height(26.dp))
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -787,10 +782,23 @@ fun EventDetailPage(
                                 // system fonts and converted spans to grow.
                                 .heightIn(min = 160.dp * LocalDensity.current.fontScale)
                                 .clip(RoundedCornerShape(12.dp))
-                                .clickable(enabled = dayNum != 0L) { countdownUnit = countdownUnit.next() },
+                                .combinedClickable(
+                                    enabled = canShowElapsed || dayNum != 0L,
+                                    onClickLabel = if (canShowElapsed) stringResource(
+                                        if (elapsedBasis) R.string.count_basis_show_next else R.string.count_basis_show_elapsed,
+                                    ) else null,
+                                    onClick = {
+                                        if (canShowElapsed) showNextAnniversary = !showNextAnniversary
+                                        else countdownUnit = countdownUnit.next()
+                                    },
+                                    onLongClickLabel = if (canShowElapsed) stringResource(R.string.count_basis_change_unit) else null,
+                                    onLongClick = if (canShowElapsed) ({ countdownUnit = countdownUnit.next() }) else null,
+                                ),
                         ) {
                             FancyText(
-                                    text = if (elapsedBasis) stringResource(R.string.count_basis_elapsed) else "",
+                                    text = if (canShowElapsed) stringResource(
+                                        if (elapsedBasis) R.string.count_basis_already else R.string.count_basis_next,
+                                    ) else "",
                                     autoColor = accent,
                                     settings = effFontSettings,
                                     style = MiuixTheme.textStyles.body1,

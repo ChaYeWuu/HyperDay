@@ -42,8 +42,6 @@
     <string name="widget_page_bound_event">当前：%1$s</string>
     <string name="widget_page_configure">配置</string>
     <string name="widget_page_installed_hint">每个小部件单独保存绑定；点击「配置」可随时更换事件或切回自动。</string>
-    <string name="widget_page_legacy_title">旧版默认绑定（兼容）</string>
-    <string name="widget_page_legacy_summary">仅影响尚未单独配置的旧卡片小部件；重新配置过的小部件（包括自动模式）不再跟随此默认值。</string>
 
     <string name="widget_deer_status_label">🦌🦌记录器 · 状态</string>
     <string name="widget_deer_status_desc">显示已戒天数、最长纪录与今日状态，点击进入记录器</string>
