@@ -12,7 +12,8 @@ import top.yukonga.miuix.kmp.blur.BlendColorEntry
 import top.yukonga.miuix.kmp.blur.BlurDefaults
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
-import top.yukonga.miuix.kmp.blur.textureBlur
+import top.yukonga.miuix.kmp.blur.ProgressiveBlur
+import top.yukonga.miuix.kmp.blur.progressiveTextureBlur
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -55,13 +56,14 @@ fun BlurredBar(
 ) {
     Box(
         modifier = if (backdrop != null) {
-            Modifier.textureBlur(
+            Modifier.progressiveTextureBlur(
                 backdrop = backdrop,
                 shape = RectangleShape,
+                gradient = ProgressiveBlur.Top.copy(curve = 2.2f),
                 blurRadius = 25f,
                 colors = BlurDefaults.blurColors(
                     blendColors = listOf(
-                        BlendColorEntry(color = MiuixTheme.colorScheme.surface.copy(alpha = 0.8f)),
+                        BlendColorEntry(color = MiuixTheme.colorScheme.surface.copy(0.3f)),
                     ),
                 ),
             )

@@ -77,6 +77,10 @@ import com.chayewuu.hypermatter.ui.glass.GlassCanvasRecorder
 import com.chayewuu.hypermatter.ui.glass.LocalGlassBackdrop
 import com.chayewuu.hypermatter.ui.glass.LocalGlassEnabled
 import com.chayewuu.hypermatter.ui.glass.rememberGlassBackdrop
+import com.chayewuu.hypermatter.ui.glass.GlassNavAction
+import com.chayewuu.hypermatter.ui.glass.LiquidGlassTabBar
+import com.chayewuu.hypermatter.ui.glass.rememberContentGlassBackdrop
+import com.kyant.backdrop.backdrops.layerBackdrop as liquidLayerBackdrop
 import com.chayewuu.hypermatter.ui.theme.LocalCategoryStore
 import com.chayewuu.hypermatter.ui.theme.LocalEventViewModel
 import com.chayewuu.hypermatter.ui.theme.LocalReminderStore
@@ -547,6 +551,9 @@ private fun MainTabs(
     // Legacy card glass still samples a separate flat canvas. Native Miuix
     // navigation samples the ordinary Miuix backdrop, outside its recording.
     val glassCanvasBackdrop = rememberGlassBackdrop()
+    val glassNavBackdrop = rememberContentGlassBackdrop()
+    val navColorMode by settingsStore.colorMode.collectAsState()
+    val isDarkTheme = when (navColorMode) { 2 -> true; 1 -> false; else -> isSystemInDarkTheme() }
     val glassNavItems = remember(navItems) {
         navItems.map { GlassNavigationItem(icon = it.icon, label = it.label) }
     }
@@ -568,49 +575,26 @@ private fun MainTabs(
         // together during a drag, as in the upstream example. Only nav is fixed.
         contentWindowInsets = WindowInsets(0),
         bottomBar = {
-            // Layout and material are independent. Native upstream components
-            // supply their own selection, press and glass animations.
-            AnimatedContent(
-                targetState = floatingBottomBar to glassBottomBar,
-                transitionSpec = { fadeIn() togetherWith fadeOut() },
-                label = "navigationAppearance",
-            ) { (floating, glass) ->
-                when {
-                    floating && glass -> GlassNavigationBar(
-                        items = glassNavItems,
-                        selectedIndex = selectedIndex,
-                        onSelect = ::selectPage,
-                        backdrop = backdrop,
-                        modifier = Modifier.padding(horizontal = 12.dp),
-                    )
-                    floating -> FloatingNavigationBar {
-                        navItems.forEachIndexed { index, item ->
-                            FloatingNavigationBarItem(
-                                selected = selectedIndex == index,
-                                onClick = { selectPage(index) },
-                                icon = item.icon,
-                                label = item.label,
-                            )
-                        }
-                    }
-                    glass -> Box(
-                        Modifier.glassPanel(
-                            backdrop = backdrop,
-                            shape = GlassShape(CornerSize(0.dp), CornerSize(0.dp), CornerSize(0.dp), CornerSize(0.dp)),
-                            material = top.yukonga.miuix.kmp.glass.GlassNavigationBarDefaults.material(),
-                            shadow = null,
-                            stroke = null,
-                            fallback = Modifier.background(MiuixTheme.colorScheme.surface),
-                        ),
-                    ) {
-                        NavigationBar(
-                            color = Color.Transparent,
-                            showDivider = false,
-                            content = navBarContent,
+            // HyperDay's own liquid-glass tab bar (the pre-0.9.5 design).
+            if (glassNavBackdrop != null) {
+                LiquidGlassTabBar(
+                    backdrop = glassNavBackdrop,
+                    tabs = navItems,
+                    selected = selectedIndex,
+                    onSelect = { index -> selectPage(index) },
+                    isDarkTheme = isDarkTheme,
+                    action = {
+                        GlassNavAction(
+                            icon = AppIcons.Add,
+                            backdrop = glassNavBackdrop,
+                            isDarkTheme = isDarkTheme,
+                            onClick = { showAddSheet = true },
                         )
-                    }
-                    else -> NavigationBar(content = navBarContent)
-                }
+                    },
+                    actionVisible = selectedIndex == 0,
+                )
+            } else {
+                NavigationBar(content = navBarContent)
             }
         },
     ) { paddingValues ->
@@ -619,7 +603,8 @@ private fun MainTabs(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier),
+                .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)
+                .then(if (glassNavBackdrop != null) Modifier.liquidLayerBackdrop(glassNavBackdrop) else Modifier),
         ) {
             // Flat-canvas recorder for the glass cards/FAB: a sibling with no
             // glass inside, keeping the render tree acyclic.
@@ -662,7 +647,7 @@ private fun MainTabs(
                                     onOpenEvent = onOpenEvent,
                                     onAddClick = { openAddSheet(homeSelectedCategory) },
                                     // FAB stays consistent across all four navigation combinations.
-                                    showFab = true,
+                                    showFab = glassNavBackdrop == null,
                                     selectedCategory = homeSelectedCategory,
                                     onSelectedCategoryChange = { homeSelectedCategory = it },
                                 )
