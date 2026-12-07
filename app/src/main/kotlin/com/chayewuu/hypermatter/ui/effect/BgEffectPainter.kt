@@ -4,8 +4,8 @@
 package com.chayewuu.hypermatter.ui.effect
 
 import androidx.compose.ui.graphics.Brush
-import top.yukonga.miuix.kmp.shader.RuntimeShader
-import top.yukonga.miuix.kmp.shader.asBrush
+import top.yukonga.miuix.kmp.material.RuntimeShader
+import top.yukonga.miuix.kmp.material.asBrush
 import kotlin.math.cos
 import kotlin.math.sin
 

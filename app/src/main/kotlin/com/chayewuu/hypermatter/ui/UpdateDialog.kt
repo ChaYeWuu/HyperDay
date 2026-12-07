@@ -1,6 +1,9 @@
 package com.chayewuu.hypermatter.ui
 
 import android.content.Context
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -142,39 +145,53 @@ internal fun UpdateDialogContent(state: UpdateDialogState) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
 
-    when (val p = state.phase) {
-        is UpdatePhase.Available -> UpdatePromptDialog(
-            release = p.release,
-            downloading = false,
-            progress = 0f,
-            onLater = { state.dismiss(context, p.release) },
-            onUpdate = { state.downloadAndInstall(context, scope, p.release) },
-        )
-
-        is UpdatePhase.Downloading -> UpdatePromptDialog(
-            release = p.release,
-            downloading = true,
-            progress = p.progress,
-            onLater = { state.reset() },
-            onUpdate = {},
-        )
-
-        is UpdatePhase.Ready -> UpdatePromptDialog(
-            release = p.release,
-            downloading = false,
-            progress = 1f,
-            onLater = { state.reset() },
-            onUpdate = {
-                runCatching { AppUpdater.installApk(context, p.file) }
-            },
-        )
-
-        is UpdatePhase.UpToDate -> OverlayDialog(
-            title = "检查更新",
-            summary = "已是最新版本 v${BuildConfig.VERSION_NAME}",
-            show = true,
-            onDismissRequest = { state.reset() },
-        ) {
+    val visible = state.phase != UpdatePhase.Idle && state.phase != UpdatePhase.Checking
+    var retainedPhase by remember { mutableStateOf<UpdatePhase>(UpdatePhase.Idle) }
+    androidx.compose.runtime.SideEffect {
+        if (visible) retainedPhase = state.phase
+    }
+    // Keep the last content until the single host finishes its exit motion.
+    val p = if (visible) state.phase else retainedPhase
+    val release = when (p) {
+        is UpdatePhase.Available -> p.release
+        is UpdatePhase.Downloading -> p.release
+        is UpdatePhase.Ready -> p.release
+        else -> null
+    }
+    val downloading = p is UpdatePhase.Downloading
+    OverlayDialog(
+        show = visible,
+        title = if (release != null) "发现新版本" else "检查更新",
+        summary = when {
+            release != null -> "最新版本 v${release.versionLabel}（当前 v${BuildConfig.VERSION_NAME}）"
+            p is UpdatePhase.Failed -> p.message
+            p == UpdatePhase.UpToDate -> "已是最新版本 v${BuildConfig.VERSION_NAME}"
+            else -> ""
+        },
+        onDismissRequest = {
+            if (!downloading) {
+                if (p is UpdatePhase.Available) state.dismiss(context, p.release) else state.reset()
+            }
+        },
+        onDismissFinished = { if (!visible) retainedPhase = UpdatePhase.Idle },
+    ) {
+        if (release != null) {
+            UpdatePromptContent(
+                release = release,
+                downloading = downloading,
+                progress = (p as? UpdatePhase.Downloading)?.progress ?: 1f,
+                onLater = {
+                    if (p is UpdatePhase.Available) state.dismiss(context, p.release) else state.reset()
+                },
+                onUpdate = {
+                    if (p is UpdatePhase.Ready) {
+                        runCatching { AppUpdater.installApk(context, p.file) }
+                    } else if (visible && !downloading) {
+                        state.downloadAndInstall(context, scope, release)
+                    }
+                },
+            )
+        } else {
             TextButton(
                 text = "确定",
                 onClick = { state.reset() },
@@ -182,22 +199,6 @@ internal fun UpdateDialogContent(state: UpdateDialogState) {
                 modifier = Modifier.fillMaxWidth(),
             )
         }
-
-        is UpdatePhase.Failed -> OverlayDialog(
-            title = "检查更新",
-            summary = p.message,
-            show = true,
-            onDismissRequest = { state.reset() },
-        ) {
-            TextButton(
-                text = "确定",
-                onClick = { state.reset() },
-                colors = ButtonDefaults.textButtonColorsPrimary(),
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-
-        UpdatePhase.Idle, UpdatePhase.Checking -> Unit
     }
 }
 
@@ -214,20 +215,15 @@ fun UpdateAutoCheckHost() {
 }
 
 @Composable
-private fun UpdatePromptDialog(
+private fun UpdatePromptContent(
     release: AppUpdater.Release,
     downloading: Boolean,
     progress: Float,
     onLater: () -> Unit,
     onUpdate: () -> Unit,
 ) {
-    OverlayDialog(
-        title = "发现新版本",
-        summary = "最新版本 v${release.versionLabel}（当前 v${BuildConfig.VERSION_NAME}）",
-        show = true,
-        onDismissRequest = { if (!downloading) onLater() },
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
+    val displayedProgress by animateFloatAsState(progress, label = "updateDownloadProgress")
+    Column(modifier = Modifier.fillMaxWidth().animateContentSize()) {
             if (release.body.isNotBlank()) {
                 Text(
                     text = release.body.take(600),
@@ -236,9 +232,9 @@ private fun UpdatePromptDialog(
                     modifier = Modifier.padding(bottom = 16.dp),
                 )
             }
-            if (downloading) {
+            AnimatedVisibility(visible = downloading) {
                 LinearProgressIndicator(
-                    progress = progress,
+                    progress = displayedProgress,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(bottom = 16.dp),
@@ -267,6 +263,5 @@ private fun UpdatePromptDialog(
                     )
                 }
             }
-        }
     }
 }

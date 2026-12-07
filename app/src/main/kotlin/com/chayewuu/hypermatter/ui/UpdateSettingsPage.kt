@@ -31,9 +31,6 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.blur.layerBackdrop
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
-import top.yukonga.miuix.kmp.icon.extended.Delete
 import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -70,7 +67,7 @@ fun UpdateSettingsPage(onBack: () -> Unit) {
                     navigationIcon = {
                         IconButton(onClick = onBack) {
                             Icon(
-                                imageVector = MiuixIcons.Back,
+                                imageVector = AppIcons.Back,
                                 contentDescription = "返回",
                                 tint = MiuixTheme.colorScheme.onBackground,
                             )
@@ -168,7 +165,7 @@ fun UpdateSettingsPage(onBack: () -> Unit) {
                                         onClick = { clearDownloadedPackages(context) },
                                     ) {
                                         Icon(
-                                            imageVector = MiuixIcons.Delete,
+                                            imageVector = AppIcons.Delete,
                                             contentDescription = "清理安装包",
                                         )
                                     }

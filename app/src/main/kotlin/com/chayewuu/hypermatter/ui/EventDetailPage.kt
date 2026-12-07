@@ -29,6 +29,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -79,6 +80,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import com.chayewuu.hypermatter.R
 import com.chayewuu.hypermatter.data.CountdownEvent
+import com.chayewuu.hypermatter.data.CountdownUnit
 import com.chayewuu.hypermatter.data.DateUtils
 import com.chayewuu.hypermatter.ui.glass.liquidGlass
 import com.chayewuu.hypermatter.ui.glass.rememberGlassBackdrop
@@ -109,19 +111,13 @@ import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.blur.textureBlur
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
-import top.yukonga.miuix.kmp.icon.extended.Background
-import top.yukonga.miuix.kmp.icon.extended.Image
-import top.yukonga.miuix.kmp.icon.extended.Rename
-import top.yukonga.miuix.kmp.icon.extended.Share
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.preference.RadioButtonPreference
 import top.yukonga.miuix.kmp.preference.RadioButtonLocation
 import top.yukonga.miuix.kmp.preference.SliderPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
-import top.yukonga.miuix.kmp.shader.isRuntimeShaderSupported
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.io.File
 
@@ -272,8 +268,8 @@ fun EventDetailPage(
     // "恢复默认" asks for confirmation first — one tap wipes the whole
     // font customization of the card.
     var showFontResetDialog by remember { mutableStateOf(false) }
-    // Tap the big day number to toggle 天数 ↔ 年月天 conversion.
-    var showPeriod by remember { mutableStateOf(false) }
+    // Cycle days -> weeks/days -> months/days without changing the target.
+    var countdownUnit by remember(event.id) { mutableStateOf(CountdownUnit.DAYS) }
 
     val isPast = DateUtils.isPastEvent(event)
     val dayNum = DateUtils.dayNumber(event)
@@ -464,13 +460,15 @@ fun EventDetailPage(
     val onCardSummary =
         if (wallpaperConfigured) onCard.copy(alpha = 0.78f)
         else MiuixTheme.colorScheme.onSurfaceVariantSummary
-    val accent =
-        if (wallpaperConfigured) onCard
-        else MiuixTheme.colorScheme.onSurface
+    val accent = when {
+        wallpaperConfigured -> onCard // Keep wallpaper/material contrast and user overrides.
+        isPast -> MiuixTheme.colorScheme.onSurface
+        else -> MiuixTheme.colorScheme.primary
+    }
     val pillFg = when {
         wallpaperConfigured -> onCard
         isPast -> MiuixTheme.colorScheme.onSurfaceVariantSummary
-        else -> MiuixTheme.colorScheme.onSurface
+        else -> MiuixTheme.colorScheme.primary
     }
     // Elements directly on the background (back arrow, button labels) share
     // the same color in wallpaper mode; solid mode keeps the summary tone.
@@ -631,7 +629,7 @@ fun EventDetailPage(
                         navigationIcon = {
                             IconButton(onClick = onBack) {
                                 Icon(
-                                    imageVector = MiuixIcons.Back,
+                                    imageVector = AppIcons.Back,
                                     contentDescription = "返回",
                                     tint = actionColor,
                                 )
@@ -649,7 +647,7 @@ fun EventDetailPage(
                             navigationIcon = {
                                 IconButton(onClick = onBack) {
                                     Icon(
-                                        imageVector = MiuixIcons.Back,
+                                        imageVector = AppIcons.Back,
                                         contentDescription = "返回",
                                         tint = if (fontColorCustom)
                                             actionColor
@@ -725,7 +723,7 @@ fun EventDetailPage(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                        // Status pill: upcoming vs past
+                        // Short status, not another copy of the day count.
                         Box(
                             modifier = Modifier
                                 .clip(CircleShape)
@@ -733,7 +731,13 @@ fun EventDetailPage(
                                 .padding(horizontal = 14.dp, vertical = 5.dp),
                         ) {
                             FancyText(
-                                text = if (isPast) "已经过去" else "即将到来",
+                                text = stringResource(
+                                    when {
+                                        dayNum == 0L -> R.string.countdown_status_today
+                                        isPast -> R.string.countdown_status_past
+                                        else -> R.string.countdown_status_future
+                                    },
+                                ),
                                 autoColor = pillFg,
                                 settings = effFontSettings,
                                 style = MiuixTheme.textStyles.footnote1,
@@ -767,31 +771,51 @@ fun EventDetailPage(
                                 style = MiuixTheme.textStyles.footnote1,
                             )
                         }
+                        DateUtils.anniversaryElapsedDays(event)?.let { elapsed ->
+                            Spacer(Modifier.height(6.dp))
+                            FancyText(
+                                text = stringResource(R.string.anniversary_elapsed_days, elapsed),
+                                autoColor = onCardSummary,
+                                settings = effFontSettings,
+                                style = MiuixTheme.textStyles.body2,
+                            )
+                        }
                         Spacer(Modifier.height(26.dp))
-                        FancyText(
-                            text = DateUtils.describe(event),
-                            autoColor = onCardSummary,
-                            settings = effFontSettings,
-                            style = MiuixTheme.textStyles.subtitle,
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Row(
-                            verticalAlignment = Alignment.Bottom,
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
                             modifier = Modifier
-                                // Fixed height: switching between 88sp 天数 and
-                                // 36sp 年月天 keeps the card shape unchanged.
-                                .height(120.dp)
+                                // Keep the focal block stable, but allow larger
+                                // system fonts and converted spans to grow.
+                                .heightIn(min = 120.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .clickable { showPeriod = !showPeriod },
+                                .clickable(enabled = dayNum != 0L) { countdownUnit = countdownUnit.next() },
                         ) {
-                            if (showPeriod) {
-                                // 年月天 conversion (e.g. 400 天 ↔ 1年1月5天).
+                            if (dayNum == 0L) {
                                 FancyText(
-                                    text = DateUtils.periodSpan(event),
+                                    text = stringResource(R.string.countdown_today),
                                     autoColor = accent,
                                     settings = effFontSettings,
-                                    fontSize = 36.sp,
+                                    fontSize = 48.sp,
                                     defaultWeight = FontWeight.Bold,
+                                    applyScale = false,
+                                )
+                            } else if (countdownUnit != CountdownUnit.DAYS) {
+                                FancyText(
+                                    text = DateUtils.countdownValue(event, countdownUnit),
+                                    autoColor = accent,
+                                    settings = effFontSettings,
+                                    style = MiuixTheme.textStyles.title2,
+                                    defaultWeight = FontWeight.Bold,
+                                    applyScale = false,
+                                )
+                                FancyText(
+                                    text = stringResource(
+                                        if (isPast) R.string.countdown_before else R.string.countdown_after,
+                                    ),
+                                    autoColor = accent,
+                                    settings = effFontSettings,
+                                    style = MiuixTheme.textStyles.body1,
                                     applyScale = false,
                                 )
                             } else {
@@ -806,13 +830,13 @@ fun EventDetailPage(
                                     defaultWeight = FontWeight.Bold,
                                     applyScale = false,
                                 )
-                                Spacer(Modifier.width(6.dp))
                                 FancyText(
-                                    text = "天",
+                                    text = stringResource(
+                                        if (isPast) R.string.countdown_days_before else R.string.countdown_days_after,
+                                    ),
                                     autoColor = accent,
                                     settings = effFontSettings,
-                                    fontSize = 20.sp,
-                                    modifier = Modifier.padding(bottom = 18.dp),
+                                    style = MiuixTheme.textStyles.body1,
                                     applyScale = false,
                                 )
                             }
@@ -915,7 +939,7 @@ fun EventDetailPage(
                     horizontalArrangement = Arrangement.SpaceEvenly,
                 ) {
                     ActionButton(
-                        icon = MiuixIcons.Share,
+                        icon = AppIcons.Share,
                         label = "分享",
                         onCardText = onBackgroundText,
                         iconColor = actionIconColor,
@@ -928,7 +952,7 @@ fun EventDetailPage(
                         fallbackContent = btnFallbackContent,
                     ) { shareCardAsImage() }
                     ActionButton(
-                        icon = MiuixIcons.Background,
+                        icon = AppIcons.Background,
                         label = "自定义背景",
                         onCardText = onBackgroundText,
                         iconColor = actionIconColor,
@@ -941,7 +965,7 @@ fun EventDetailPage(
                         fallbackContent = btnFallbackContent,
                     ) { showBackgroundDialog = true }
                     ActionButton(
-                        icon = MiuixIcons.Rename,
+                        icon = AppIcons.Rename,
                         label = "字体设置",
                         onCardText = onBackgroundText,
                         iconColor = actionIconColor,
@@ -1151,7 +1175,7 @@ fun EventDetailPage(
                 if (liveEvent.wallpaperUri != null) BgMode.WALLPAPER else BgMode.SOLID
             Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                 BgModeRow(
-                    icon = MiuixIcons.Background,
+                    icon = AppIcons.Background,
                     label = "纯色背景",
                     selected = dialogBgMode == BgMode.SOLID,
                 ) {
@@ -1160,7 +1184,7 @@ fun EventDetailPage(
                     }
                 }
                 BgModeRow(
-                    icon = MiuixIcons.Image,
+                    icon = AppIcons.Image,
                     label = "自定义壁纸",
                     selected = dialogBgMode == BgMode.WALLPAPER,
                 ) {

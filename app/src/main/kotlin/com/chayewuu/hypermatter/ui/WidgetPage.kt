@@ -1,5 +1,10 @@
 package com.chayewuu.hypermatter.ui
 
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -21,8 +26,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -36,6 +43,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -48,13 +56,19 @@ import com.chayewuu.hypermatter.data.CountdownEvent
 import com.chayewuu.hypermatter.data.DateUtils
 import com.chayewuu.hypermatter.data.DeerTrackerStore
 import com.chayewuu.hypermatter.R
+import com.chayewuu.hypermatter.ui.AppIcons
 import com.chayewuu.hypermatter.ui.glass.GlassCanvasRecorder
 import com.chayewuu.hypermatter.ui.glass.LiquidGlassCard
 import com.chayewuu.hypermatter.ui.glass.LocalGlassBackdrop
 import com.chayewuu.hypermatter.ui.glass.rememberGlassBackdrop
 import com.chayewuu.hypermatter.ui.theme.LocalEventViewModel
 import com.chayewuu.hypermatter.widget.CardWidget
+import com.chayewuu.hypermatter.widget.CardWidgetConfigActivity
+import com.chayewuu.hypermatter.widget.DayDirection
+import com.chayewuu.hypermatter.widget.MinimalWidget
+import com.chayewuu.hypermatter.widget.MinimalWidgetConfigActivity
 import com.chayewuu.hypermatter.widget.WidgetPrefs
+import com.chayewuu.hypermatter.widget.dayDirection
 import com.chayewuu.hypermatter.widget.eventDateLine
 import com.chayewuu.hypermatter.widget.listRowDateLine
 import com.chayewuu.hypermatter.widget.todayLine
@@ -67,9 +81,6 @@ import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.layerBackdrop
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
-import top.yukonga.miuix.kmp.icon.extended.Ok
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
@@ -80,8 +91,12 @@ import top.yukonga.miuix.kmp.utils.scrollEndHaptic
  *  - 小部件预览: live Compose re-drawings of all five home-screen widgets
  *    (卡片 2×2 / 列表 4×2 / 极简 2×1 plus the two 🦌🦌记录器 widgets) using the
  *    current data, so the user can see what each looks like before adding it.
- *  - 卡片事件绑定: pick which event the card widget is pinned to
- *    (persisted via [WidgetPrefs], refreshed via [CardWidget.push]).
+ *  - 已添加的小部件: every installed card/minimal instance is listed with its
+ *    current binding; tapping 配置 opens that instance's config activity, so
+ *    each one is bound independently.
+ *  - 旧版默认绑定: the legacy global card default, kept only for old card
+ *    widgets that were never individually configured. Explicit per-instance
+ *    auto never follows this value.
  */
 @Composable
 fun WidgetPage(
@@ -91,9 +106,29 @@ fun WidgetPage(
     val events by viewModel.events.collectAsState()
     val context = LocalContext.current
 
-    // Selection state mirrors WidgetPrefs so rows re-render immediately;
-    // null = auto (nearest event).
+    // Legacy global default (card-only). New per-instance bindings live in
+    // the config activity and are unaffected by this state.
     var selectedId by remember { mutableStateOf(WidgetPrefs.getSingleEventId(context)) }
+    LaunchedEffect(events) {
+        if (selectedId != null && events.none { it.id == selectedId }) selectedId = null
+    }
+
+    // Installed widget instances. Recomputed when a config activity returns.
+    val appWidgetManager = remember(context) { AppWidgetManager.getInstance(context) }
+    var installedVersion by remember { mutableIntStateOf(0) }
+    val configLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { installedVersion++ }
+    val installedCards = remember(installedVersion) {
+        appWidgetManager
+            .getAppWidgetIds(ComponentName(context, CardWidget::class.java))
+            .sorted()
+    }
+    val installedMinimals = remember(installedVersion) {
+        appWidgetManager
+            .getAppWidgetIds(ComponentName(context, MinimalWidget::class.java))
+            .sorted()
+    }
 
     // 🦌🦌记录器 widgets read DeerTrackerStore rather than countdown events.
     val deerRecords = remember { DeerTrackerStore.getRecords(context) }
@@ -123,7 +158,7 @@ fun WidgetPage(
                     navigationIcon = {
                         IconButton(onClick = onBack) {
                             Icon(
-                                imageVector = MiuixIcons.Back,
+                                imageVector = AppIcons.Back,
                                 contentDescription = "返回",
                                 tint = MiuixTheme.colorScheme.onSurface,
                             )
@@ -170,8 +205,8 @@ fun WidgetPage(
                                     event = selectedEvent(events, selectedId),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        // Real 2x2 cell proportions (~185 x 200 dp).
-                                        .aspectRatio(0.925f),
+                                        // Square card preview (no 距离 tag).
+                                        .aspectRatio(1f),
                                 )
                                 PreviewCaption("卡片 2×2")
                             }
@@ -246,7 +281,103 @@ fun WidgetPage(
 
                     item {
                         Spacer(Modifier.height(12.dp))
-                        SmallTitle(text = "卡片事件绑定")
+                        SmallTitle(text = stringResource(R.string.widget_page_installed))
+                        LiquidGlassCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp),
+                        ) {
+                            if (installedCards.isEmpty() && installedMinimals.isEmpty()) {
+                                Text(
+                                    text = stringResource(R.string.widget_page_no_installed),
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    fontSize = 14.sp,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                                )
+                            } else {
+                                installedCards.forEach { appWidgetId ->
+                                    val boundId = WidgetPrefs.resolveCardEventId(
+                                        context, appWidgetId,
+                                    )
+                                    val boundTitle = events
+                                        .firstOrNull { it.id == boundId }
+                                        ?.title
+                                    WidgetInstanceRow(
+                                        title = stringResource(
+                                            R.string.widget_page_card_instance,
+                                            appWidgetId,
+                                        ),
+                                        summary = if (boundTitle != null) {
+                                            stringResource(
+                                                R.string.widget_page_bound_event,
+                                                boundTitle,
+                                            )
+                                        } else {
+                                            stringResource(R.string.widget_page_bound_auto)
+                                        },
+                                        onClick = {
+                                            configLauncher.launch(
+                                                Intent(
+                                                    context,
+                                                    CardWidgetConfigActivity::class.java,
+                                                ).putExtra(
+                                                    AppWidgetManager.EXTRA_APPWIDGET_ID,
+                                                    appWidgetId,
+                                                ),
+                                            )
+                                        },
+                                    )
+                                }
+                                installedMinimals.forEach { appWidgetId ->
+                                    val boundId = WidgetPrefs.resolveMinimalEventId(
+                                        context, appWidgetId,
+                                    )
+                                    val boundTitle = events
+                                        .firstOrNull { it.id == boundId }
+                                        ?.title
+                                    WidgetInstanceRow(
+                                        title = stringResource(
+                                            R.string.widget_page_minimal_instance,
+                                            appWidgetId,
+                                        ),
+                                        summary = if (boundTitle != null) {
+                                            stringResource(
+                                                R.string.widget_page_bound_event,
+                                                boundTitle,
+                                            )
+                                        } else {
+                                            stringResource(R.string.widget_page_bound_auto)
+                                        },
+                                        onClick = {
+                                            configLauncher.launch(
+                                                Intent(
+                                                    context,
+                                                    MinimalWidgetConfigActivity::class.java,
+                                                ).putExtra(
+                                                    AppWidgetManager.EXTRA_APPWIDGET_ID,
+                                                    appWidgetId,
+                                                ),
+                                            )
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                        Text(
+                            text = stringResource(R.string.widget_page_installed_hint),
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            fontSize = 12.sp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 28.dp, vertical = 8.dp),
+                        )
+                    }
+
+                    item {
+                        Spacer(Modifier.height(12.dp))
+                        SmallTitle(text = stringResource(R.string.widget_page_legacy_title))
                         LiquidGlassCard(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -254,13 +385,16 @@ fun WidgetPage(
                         ) {
                             // Auto row: nearest upcoming (or nearest past).
                             SelectRow(
-                                title = "自动",
-                                summary = "跟随最近的倒数日",
+                                title = stringResource(R.string.widget_config_auto),
+                                summary = stringResource(
+                                    R.string.widget_config_auto_summary,
+                                ),
                                 selected = selectedId == null,
                                 onClick = {
                                     selectedId = null
                                     WidgetPrefs.setSingleEventId(context, null)
                                     CardWidget.push(context)
+                                    installedVersion++
                                 },
                             )
                             events.forEach { event ->
@@ -272,12 +406,13 @@ fun WidgetPage(
                                         selectedId = event.id
                                         WidgetPrefs.setSingleEventId(context, event.id)
                                         CardWidget.push(context)
+                                        installedVersion++
                                     },
                                 )
                             }
                             if (events.isEmpty()) {
                                 Text(
-                                    text = "还没有倒数日，先去首页添加一个吧",
+                                    text = stringResource(R.string.widget_config_no_events),
                                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                     fontSize = 14.sp,
                                     modifier = Modifier
@@ -287,8 +422,7 @@ fun WidgetPage(
                             }
                         }
                         Text(
-                            text = "「倒数日 · 卡片」小部件会固定显示所选事件，" +
-                                "左上角标注距离或过去",
+                            text = stringResource(R.string.widget_page_legacy_summary),
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                             fontSize = 12.sp,
                             modifier = Modifier
@@ -366,9 +500,8 @@ private fun PreviewCaption(text: String) {
     )
 }
 
-/** 距离/过去 tag pill shared by the countdown widget previews.
- *  Defaults mirror the small row pill (10sp, 6/2dp); the card widget's
- *  pill is bigger (11sp, 8/3dp) — see widget_card.xml vs widget_list_row.xml. */
+/** 距离/过去 tag pill shared by the list and minimal previews. The card
+ *  preview no longer has a tag: its day number carries 天后/天前 instead. */
 @Composable
 private fun WidgetTagPill(
     event: CountdownEvent?,
@@ -410,36 +543,46 @@ private fun Pill(
     }
 }
 
-/** Big centered day number used by the card & single previews. */
+/** Big day number + direction used by the card preview. Mirrors the
+ *  provider: N 天后 / N 天前, or 今天 when the target is today. */
 @Composable
 private fun CenteredDayNumber(
     event: CountdownEvent?,
     modifier: Modifier = Modifier,
 ) {
     if (event == null) {
-        Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        Text(
+            text = "--",
+            color = MiuixTheme.colorScheme.primary,
+            fontSize = 42.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = modifier,
+        )
+    } else {
+        val direction = dayDirection(DateUtils.dayDifference(event))
+        Row(
+            modifier = modifier,
+            verticalAlignment = Alignment.Bottom,
+        ) {
             Text(
-                text = "--",
+                text = if (direction == DayDirection.TODAY) {
+                    stringResource(R.string.widget_today)
+                } else {
+                    DateUtils.dayNumber(event).toString()
+                },
                 color = MiuixTheme.colorScheme.primary,
                 fontSize = 42.sp,
                 fontWeight = FontWeight.Bold,
             )
-        }
-    } else {
-        Column(
-            modifier = modifier,
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            Row(verticalAlignment = Alignment.Bottom) {
+            if (direction != DayDirection.TODAY) {
                 Text(
-                    text = DateUtils.dayNumber(event).toString(),
-                    color = MiuixTheme.colorScheme.primary,
-                    fontSize = 42.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-                Text(
-                    text = "天",
+                    text = stringResource(
+                        if (direction == DayDirection.AFTER) {
+                            R.string.widget_days_after
+                        } else {
+                            R.string.widget_days_before
+                        },
+                    ),
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     fontSize = 14.sp,
                     modifier = Modifier.padding(start = 6.dp, bottom = 6.dp),
@@ -454,24 +597,26 @@ private fun CardWidgetPreview(
     event: CountdownEvent?,
     modifier: Modifier = Modifier,
 ) {
-    // Design space = the real 2x2 cell (~185 x 200 dp on the 4-column grid);
-    // the layout mirrors widget_card.xml 1:1 and is scaled as a whole.
-    ScaledWidgetBox(designWidth = 185.dp, designHeight = 200.dp, modifier = modifier) {
+    // Square 2x2 card preview mirroring widget_card.xml: no 距离 tag,
+    // centered title/date/day-number, symmetric 16dp padding.
+    ScaledWidgetBox(designWidth = 185.dp, designHeight = 185.dp, modifier = modifier) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(start = 14.dp, top = 12.dp, end = 18.dp, bottom = 10.dp),
+                .padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
         ) {
-            // Mirrors widget_card.xml: 11sp pill (8/3dp), 18sp title,
-            // 12sp date, 42sp day number centered in the remaining space.
-            WidgetTagPill(event, fontSize = 11.sp, horizontal = 8.dp, vertical = 3.dp)
-            Box(Modifier.padding(start = 4.dp, top = 6.dp)) { PreviewHeader(event) }
-            CenteredDayNumber(event, modifier = Modifier.weight(1f).fillMaxWidth())
+            PreviewHeader(event)
+            CenteredDayNumber(
+                event = event,
+                modifier = Modifier.padding(top = 14.dp),
+            )
         }
     }
 }
 
-/** "今日 · M月d日 周X" right-aligned label shared by card/minimal previews. */
+/** "今日 · M月d日 周X" right-aligned label used by the minimal preview. */
 @Composable
 private fun TodayLabel() {
     Text(
@@ -483,26 +628,34 @@ private fun TodayLabel() {
     )
 }
 
-/** Title + date line shared by the card preview. */
+/** Centered title + date line for the card preview. */
 @Composable
 private fun PreviewHeader(event: CountdownEvent?) {
-    Column {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
-            text = event?.title ?: "还没有倒数日",
+            text = event?.title ?: stringResource(R.string.widget_empty_title),
             color = MiuixTheme.colorScheme.onSurface,
             fontSize = 18.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
         )
         Text(
-            text = if (event == null) "点击打开 HyperDay 添加"
-            else eventDateLine(event),
+            text = if (event == null) {
+                stringResource(R.string.widget_empty_hint)
+            } else {
+                eventDateLine(event)
+            },
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             fontSize = 12.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 2.dp),
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 4.dp),
         )
     }
 }
@@ -838,6 +991,43 @@ private fun DeerCalendarWidgetPreview(
     }
 }
 
+/** One installed widget instance row: current binding + 配置 action. */
+@Composable
+private fun WidgetInstanceRow(
+    title: String,
+    summary: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = MiuixTheme.colorScheme.onSurface,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Medium,
+            )
+            Text(
+                text = summary,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                fontSize = 13.sp,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+        }
+        Text(
+            text = stringResource(R.string.widget_page_configure),
+            color = MiuixTheme.colorScheme.primary,
+            fontSize = 14.sp,
+            modifier = Modifier.padding(start = 12.dp),
+        )
+    }
+}
+
 /** One selectable event row (auto row or a pinned event). */
 @Composable
 private fun SelectRow(
@@ -867,9 +1057,9 @@ private fun SelectRow(
                 modifier = Modifier.padding(top = 2.dp),
             )
         }
-        if (selected) {
+        androidx.compose.animation.AnimatedVisibility(visible = selected) {
             Icon(
-                imageVector = MiuixIcons.Ok,
+                imageVector = AppIcons.Ok,
                 contentDescription = "已选择",
                 tint = MiuixTheme.colorScheme.primary,
                 modifier = Modifier.padding(start = 12.dp),

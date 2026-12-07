@@ -1,6 +1,9 @@
 package com.chayewuu.hypermatter.ui
 
 import android.view.HapticFeedbackConstants
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -16,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -27,19 +31,21 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.chayewuu.hypermatter.R
 import com.chayewuu.hypermatter.data.CategoryStore
 import com.chayewuu.hypermatter.data.CountdownEvent
+import com.chayewuu.hypermatter.data.CountdownUnit
 import com.chayewuu.hypermatter.data.DateUtils
 import com.chayewuu.hypermatter.ui.glass.GlassFab
 import com.chayewuu.hypermatter.ui.glass.LiquidGlassCard
@@ -52,11 +58,6 @@ import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Add
-import top.yukonga.miuix.kmp.icon.extended.Delete
-import top.yukonga.miuix.kmp.icon.extended.Edit
-import top.yukonga.miuix.kmp.icon.extended.Months
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.overlay.OverlayListPopup
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -69,6 +70,9 @@ fun HomePage(
     onOpenEvent: (String) -> Unit = {},
     onAddClick: () -> Unit = {},
     showFab: Boolean = true,
+    // Owned by MainTabs so the add-event sheet can inherit the active filter.
+    selectedCategory: String? = null,
+    onSelectedCategoryChange: (String?) -> Unit = {},
 ) {
     val viewModel = LocalEventViewModel.current
     val events by viewModel.events.collectAsState()
@@ -76,9 +80,7 @@ fun HomePage(
     val categoryStore = LocalCategoryStore.current
     val categories by categoryStore.categories.collectAsState()
 
-    // null = 全部 (no category filter).
-    var selectedCategory by rememberSaveable { mutableStateOf<String?>(null) }
-
+    // null = 全部 (no category filter). State is hoisted to MainTabs.
     val upcoming = remember(events, selectedCategory) {
         // Recurring events always target their next occurrence and never
         // fall into the "past" bucket; sorting uses the effective date.
@@ -100,6 +102,7 @@ fun HomePage(
     // Pending deletion: set by the card's long-press menu, consumed by the
     // confirmation dialog below.
     var deleteTarget by remember { mutableStateOf<CountdownEvent?>(null) }
+    var showDeleteDialog by remember { mutableStateOf(false) }
     // Pending edit: set by the card's long-press menu, opens the add sheet
     // in edit mode (prefilled).
     var editTarget by remember { mutableStateOf<CountdownEvent?>(null) }
@@ -114,7 +117,9 @@ fun HomePage(
 
     fun requestDelete(event: CountdownEvent) {
         view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        if (deleteTarget != null) return
         deleteTarget = event
+        showDeleteDialog = true
     }
 
     // Content extends under the blurred top bar (frosted when scrolled);
@@ -150,7 +155,7 @@ fun HomePage(
                             selected = selectedCategory == null,
                             onClick = {
                                 view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                                selectedCategory = null
+                                onSelectedCategoryChange(null)
                             },
                         )
                         categories.forEach { category ->
@@ -159,7 +164,7 @@ fun HomePage(
                                 selected = selectedCategory == category.id,
                                 onClick = {
                                     view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                                    selectedCategory = category.id
+                                    onSelectedCategoryChange(category.id)
                                 },
                             )
                         }
@@ -167,8 +172,8 @@ fun HomePage(
                 }
             }
 
-            if (upcoming.isEmpty() && past.isEmpty()) {
-                item {
+            item(key = "emptyState") {
+                AnimatedVisibility(visible = upcoming.isEmpty() && past.isEmpty()) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -177,7 +182,7 @@ fun HomePage(
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Icon(
-                                imageVector = MiuixIcons.Months,
+                                imageVector = AppIcons.Months,
                                 contentDescription = null,
                                 tint = MiuixTheme.colorScheme.onSurface,
                                 modifier = Modifier.size(48.dp),
@@ -200,7 +205,7 @@ fun HomePage(
             }
 
             if (upcoming.isNotEmpty()) {
-                item { SmallTitle(text = "即将到来") }
+                item(key = "upcomingTitle") { SmallTitle(text = "即将到来", modifier = Modifier.animateItem()) }
                 items(upcoming, key = { it.id }) { event ->
                     EventCard(
                         event = event,
@@ -220,7 +225,7 @@ fun HomePage(
             }
 
             if (past.isNotEmpty()) {
-                item { SmallTitle(text = "已经过去") }
+                item(key = "pastTitle") { SmallTitle(text = "已经过去", modifier = Modifier.animateItem()) }
                 items(past, key = { it.id }) { event ->
                     EventCard(
                         event = event,
@@ -257,7 +262,7 @@ fun HomePage(
                     ),
             ) {
                 Icon(
-                    imageVector = MiuixIcons.Add,
+                    imageVector = AppIcons.Add,
                     contentDescription = "添加倒数日",
                     tint = Color.White,
                 )
@@ -271,8 +276,9 @@ fun HomePage(
         OverlayDialog(
             title = "删除倒数日",
             summary = "确定要删除「${target.title}」吗？此操作不可撤销。",
-            show = true,
-            onDismissRequest = { deleteTarget = null },
+            show = showDeleteDialog,
+            onDismissRequest = { showDeleteDialog = false },
+            onDismissFinished = { if (!showDeleteDialog) deleteTarget = null },
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -280,14 +286,14 @@ fun HomePage(
             ) {
                 TextButton(
                     text = "取消",
-                    onClick = { deleteTarget = null },
+                    onClick = { showDeleteDialog = false },
                     modifier = Modifier.weight(1f),
                 )
                 TextButton(
                     text = "删除",
                     onClick = {
-                        viewModel.deleteEvent(target.id)
-                        deleteTarget = null
+                        if (showDeleteDialog) viewModel.deleteEvent(target.id)
+                        showDeleteDialog = false
                     },
                     colors = ButtonDefaults.textButtonColorsPrimary(),
                     modifier = Modifier.weight(1f),
@@ -367,12 +373,15 @@ private fun EventCard(
 
     val view = LocalView.current
     var showMenu by remember { mutableStateOf(false) }
-    // Tap the day number to toggle 天数 ↔ 年月天 conversion.
-    var showPeriod by remember { mutableStateOf(false) }
+    // Same target, three presentations: days -> weeks/days -> months/days.
+    var countdownUnit by remember(event.id) { mutableStateOf(CountdownUnit.DAYS) }
     val dayColor = if (isPast)
-        MiuixTheme.colorScheme.onSurfaceVariantSummary
+        MiuixTheme.colorScheme.onSurface
     else
         MiuixTheme.colorScheme.primary
+    val direction = stringResource(
+        if (isPast) R.string.countdown_days_before else R.string.countdown_days_after,
+    )
 
     Box(modifier = modifier) {
         LiquidGlassCard(
@@ -389,7 +398,7 @@ private fun EventCard(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // Left: title + category pill + date + note + countdown description
+                // Left describes the event; the right owns its countdown.
                 Column(
                     modifier = Modifier.weight(1f),
                 ) {
@@ -423,6 +432,14 @@ private fun EventCard(
                             style = MiuixTheme.textStyles.body2,
                         )
                     }
+                    DateUtils.anniversaryElapsedDays(event)?.let { elapsed ->
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = stringResource(R.string.anniversary_elapsed_days, elapsed),
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            style = MiuixTheme.textStyles.body2,
+                        )
+                    }
                     if (!event.note.isNullOrBlank()) {
                         Spacer(Modifier.height(2.dp))
                         Text(
@@ -431,49 +448,45 @@ private fun EventCard(
                             style = MiuixTheme.textStyles.body2,
                         )
                     }
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = DateUtils.describe(event),
-                        color = if (isPast)
-                            MiuixTheme.colorScheme.onSurfaceVariantSummary
-                        else
-                            MiuixTheme.colorScheme.primary,
-                        style = MiuixTheme.textStyles.subtitle,
-                    )
                 }
 
-                // Right: big day number. Tap toggles the 天数 ↔ 年月天
-                // conversion (e.g. 400 天 ↔ 1年1月5天).
-                Row(
-                    verticalAlignment = Alignment.Bottom,
+                // One numeric focal point, with direction readable even
+                // outside its group. Keep the existing tap-to-convert action.
+                Column(
+                    horizontalAlignment = Alignment.End,
                     modifier = Modifier
+                        .widthIn(max = 160.dp)
+                        .padding(start = 12.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .clickable {
+                        .clickable(enabled = dayNum != 0L) {
                             view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                            showPeriod = !showPeriod
+                            countdownUnit = countdownUnit.next()
                         }
                         .padding(horizontal = 4.dp, vertical = 2.dp),
                 ) {
-                    if (showPeriod) {
+                    Text(
+                        text = when {
+                            dayNum == 0L -> stringResource(R.string.countdown_today)
+                            else -> DateUtils.countdownValue(event, countdownUnit)
+                        },
+                        color = dayColor,
+                        // Preserve the existing large-number scale; words and
+                        // converted spans use the theme's smaller title role.
+                        style = MiuixTheme.textStyles.title2,
+                        fontSize = if (dayNum != 0L && countdownUnit == CountdownUnit.DAYS) 36.sp
+                            else MiuixTheme.textStyles.title2.fontSize,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.End,
+                    )
+                    if (dayNum != 0L) {
                         Text(
-                            text = DateUtils.periodSpan(event),
+                            text = if (countdownUnit != CountdownUnit.DAYS) {
+                                stringResource(
+                                    if (isPast) R.string.countdown_before else R.string.countdown_after,
+                                )
+                            } else direction,
                             color = dayColor,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                        )
-                    } else {
-                        Text(
-                            text = dayNum.toString(),
-                            color = dayColor,
-                            fontSize = 36.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            text = "天",
-                            color = dayColor,
-                            fontSize = 14.sp,
+                            style = MiuixTheme.textStyles.footnote1,
                         )
                     }
                 }
@@ -488,7 +501,7 @@ private fun EventCard(
         ) {
             ListPopupColumn {
                 MenuRow(
-                    icon = MiuixIcons.Edit,
+                    icon = AppIcons.Edit,
                     label = "编辑",
                     onClick = {
                         showMenu = false
@@ -496,7 +509,7 @@ private fun EventCard(
                     },
                 )
                 MenuRow(
-                    icon = MiuixIcons.Delete,
+                    icon = AppIcons.Delete,
                     label = "删除",
                     onClick = {
                         showMenu = false
@@ -516,21 +529,27 @@ private fun CategoryChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val backgroundColor by animateColorAsState(
+        if (selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.surfaceContainer,
+        label = "categoryBackground",
+    )
+    val textColor by animateColorAsState(
+        if (selected) Color.White else MiuixTheme.colorScheme.onSurface,
+        label = "categoryText",
+    )
+    val weight by animateIntAsState(if (selected) 500 else 400, label = "categoryWeight")
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(50))
-            .background(
-                if (selected) MiuixTheme.colorScheme.primary
-                else MiuixTheme.colorScheme.surfaceContainer,
-            )
+            .background(backgroundColor)
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 7.dp),
     ) {
         Text(
             text = label,
-            color = if (selected) Color.White else MiuixTheme.colorScheme.onSurface,
+            color = textColor,
             style = MiuixTheme.textStyles.body2,
-            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+            fontWeight = FontWeight(weight),
         )
     }
 }

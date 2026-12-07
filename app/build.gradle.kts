@@ -10,7 +10,9 @@ plugins {
 android {
     namespace = "com.chayewuu.hypermatter"
     compileSdk {
-        version = release(37)
+        version = release(37) {
+            minorApiLevel = 2
+        }
     }
 
     defaultConfig {
@@ -105,8 +107,9 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.miuix.ui)
     implementation(libs.miuix.preference)
-    implementation(libs.miuix.icons)
-    implementation(libs.miuix.shader)
+    implementation(libs.miuix.icons.symbol)
+    implementation(libs.miuix.material)
+    implementation(libs.miuix.glass)
     implementation(libs.miuix.blur)
     implementation(libs.miuix.nav)
     implementation(libs.kyant.backdrop)

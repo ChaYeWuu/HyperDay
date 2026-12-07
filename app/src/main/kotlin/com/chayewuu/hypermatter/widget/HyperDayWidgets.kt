@@ -6,6 +6,7 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Bundle
 import android.widget.RemoteViews
 import com.chayewuu.hypermatter.MainActivity
 import com.chayewuu.hypermatter.R
@@ -22,12 +23,24 @@ import com.chayewuu.hypermatter.data.EventStore
  * values / values-night color resources, primary-blue accents.
  *
  * Three styles:
- *  - [CardWidget]   2x2  — one event (user-picked via WidgetPrefs, else auto
- *                          nearest upcoming/past), 距离/过去 tag top-left
+ *  - [CardWidget]   2x2  — one event, bound per appWidgetId by the config
+ *                          activity (or auto). The big day number carries
+ *                          the direction (N 天后 / N 天前, or 今天), so the
+ *                          old 距离/过去 tag is gone.
  *  - [ListWidget]   4x2  — nearest 4 events (upcoming first, then past),
  *                          one row each with its own 距离/过去 tag
- *  - [MinimalWidget] 2x1 — auto nearest event (upcoming, else past) with
- *                          距离/过去 tag + day number + title on one line
+ *  - [MinimalWidget] 2x1 — one event, bound per appWidgetId (or auto),
+ *                          with 距离/过去 tag + day number + title on one line
+ *
+ * Binding model:
+ *  - Card and Minimal store a per-instance binding keyed by appWidgetId.
+ *    The value is either an event id or an explicit AUTO sentinel.
+ *  - Old card instances that were never configured keep reading the legacy
+ *    global `single_event_id` for backward compatibility. Old minimal
+ *    instances are auto (the global key was card-only).
+ *  - Once an instance has a per-instance value — including explicit auto —
+ *    later changes to the legacy global never affect it.
+ *  - [ListWidget] stays a multi-event feed and has no per-instance binding.
  *
  * Data refresh triggers:
  *  - EventStore writes (see [updateAllWidgets])
@@ -35,16 +48,9 @@ import com.chayewuu.hypermatter.data.EventStore
  *  - Manual onUpdate from the launcher
  */
 
-/** Upcoming events (recurring always count), soonest first. */
-private fun upcomingEvents(context: Context): List<CountdownEvent> =
-    EventStore(context).events.value
-        .filter { !DateUtils.isPastEvent(it) }
-        .sortedBy { DateUtils.effectiveEpochDay(it) }
-
 /**
  * Nearest events regardless of direction: upcoming soonest first, then past
- * most-recent first. Used by the list widget (rows carry 距离/过去 tags) and
- * the minimal widget (auto: nearest upcoming, else nearest past).
+ * most-recent first. Used by the list widget (rows carry 距离/过去 tags).
  */
 private fun feedEvents(context: Context): List<CountdownEvent> {
     val all = EventStore(context).events.value
@@ -57,42 +63,98 @@ private fun feedEvents(context: Context): List<CountdownEvent> {
     return upcoming + past
 }
 
+/** Auto pick: nearest upcoming event, else the most recent past event. */
+private fun autoEvent(context: Context): CountdownEvent? {
+    val all = EventStore(context).events.value
+    return all
+        .filter { !DateUtils.isPastEvent(it) }
+        .minByOrNull { DateUtils.effectiveEpochDay(it) }
+        ?: all.maxByOrNull { DateUtils.effectiveEpochDay(it) }
+}
+
 /**
- * Per-app widget configuration: which event the single-event widget is
- * bound to. Kept separate from EventStore/SettingsStore because the widget
- * provider (a plain BroadcastReceiver) reads it synchronously.
+ * Resolve a binding to an event. A null [eventId] means auto; a bound event
+ * that has since been deleted also falls back to auto so the widget never
+ * goes blank because of stale storage.
+ */
+internal fun eventForBinding(context: Context, eventId: String?): CountdownEvent? {
+    if (eventId == null) return autoEvent(context)
+    return EventStore(context).events.value.firstOrNull { it.id == eventId }
+        ?: autoEvent(context)
+}
+
+/**
+ * Per-instance widget configuration.
+ *
+ * Kept separate from EventStore/SettingsStore because the widget provider
+ * (a plain BroadcastReceiver) reads it synchronously.
  */
 object WidgetPrefs {
     private const val PREFS = "hypermatter_widgets"
     private const val KEY_SINGLE_EVENT = "single_event_id"
+    private const val KEY_INSTANCE_PREFIX = "widget_event_"
 
+    /** Explicit "auto" marker: distinct from "never configured". */
+    internal const val BINDING_AUTO = "__auto__"
+
+    private fun prefs(context: Context) =
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    /** Legacy global default (card-only). Kept for old unbound instances. */
     fun getSingleEventId(context: Context): String? =
-        context.applicationContext
-            .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(KEY_SINGLE_EVENT, null)
+        prefs(context).getString(KEY_SINGLE_EVENT, null)
 
     fun setSingleEventId(context: Context, eventId: String?) {
-        context.applicationContext
-            .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit()
-            .putString(KEY_SINGLE_EVENT, eventId)
+        prefs(context).edit().putString(KEY_SINGLE_EVENT, eventId).apply()
+    }
+
+    /** Raw per-instance value; null = never configured, [BINDING_AUTO] = auto. */
+    fun getInstanceBinding(context: Context, appWidgetId: Int): String? =
+        prefs(context).getString(KEY_INSTANCE_PREFIX + appWidgetId, null)
+
+    /** Null [eventId] stores the explicit AUTO marker (not "unbound"). */
+    fun setInstanceBinding(context: Context, appWidgetId: Int, eventId: String?) {
+        prefs(context).edit()
+            .putString(KEY_INSTANCE_PREFIX + appWidgetId, eventId ?: BINDING_AUTO)
             .apply()
     }
+
+    /** Remove an instance binding when its widget is deleted. */
+    fun clearInstanceBinding(context: Context, appWidgetId: Int) {
+        prefs(context).edit().remove(KEY_INSTANCE_PREFIX + appWidgetId).apply()
+    }
+
+    /** Card: unbound instances fall back to the legacy global id. */
+    fun resolveCardEventId(context: Context, appWidgetId: Int): String? =
+        resolveCardBinding(getInstanceBinding(context, appWidgetId), getSingleEventId(context))
+
+    /** Minimal: never inherits the legacy card-only global id. */
+    fun resolveMinimalEventId(context: Context, appWidgetId: Int): String? =
+        resolveMinimalBinding(getInstanceBinding(context, appWidgetId))
+
+    internal fun resolveCardBinding(
+        instanceValue: String?,
+        legacyGlobalId: String?,
+    ): String? = when (instanceValue) {
+        null -> legacyGlobalId
+        BINDING_AUTO -> null
+        else -> instanceValue
+    }
+
+    internal fun resolveMinimalBinding(instanceValue: String?): String? =
+        when (instanceValue) {
+            null, BINDING_AUTO -> null
+            else -> instanceValue
+        }
 }
 
-/**
- * The event shown by the card widget: the user's pick if it still exists,
- * else auto mode (nearest upcoming, else nearest past). Deliberately
- * supports past events so the tag can flip to 过去.
- */
-internal fun singleEvent(context: Context): CountdownEvent? {
-    val all = EventStore(context).events.value
-    WidgetPrefs.getSingleEventId(context)?.let { id ->
-        all.firstOrNull { it.id == id }?.let { return it }
-    }
-    return upcomingEvents(context).firstOrNull()
-        ?: all.sortedByDescending { DateUtils.effectiveEpochDay(it) }
-            .firstOrNull()
+/** Direction of the day count shown by the card widget. */
+internal enum class DayDirection { AFTER, BEFORE, TODAY }
+
+internal fun dayDirection(dayDiff: Long): DayDirection = when {
+    dayDiff > 0L -> DayDirection.AFTER
+    dayDiff < 0L -> DayDirection.BEFORE
+    else -> DayDirection.TODAY
 }
 
 /** Date line under the title: repeat rule for recurring, otherwise date + weekday. */
@@ -114,7 +176,7 @@ internal fun listRowDateLine(event: CountdownEvent): String {
         "${date.dayOfMonth.toString().padStart(2, '0')}日 ${DateUtils.weekdayLabel(date.toEpochDay())}"
 }
 
-/** "今日 · M月d日 周X" line shown next to the tag pill on card/minimal widgets. */
+/** "今日 · M月d日 周X" line shown next to the tag pill on minimal/list widgets. */
 internal fun todayLine(): String {
     val today = java.time.LocalDate.now()
     return "今日 · ${today.monthValue}月${today.dayOfMonth}日 ${DateUtils.weekdayLabel(today.toEpochDay())}"
@@ -145,8 +207,18 @@ private fun openApp(context: Context, requestCode: Int): PendingIntent {
     )
 }
 
+/**
+ * Only DATE_CHANGED / TIMEZONE_CHANGED are handled manually (the day rolled
+ * over). Everything else — APPWIDGET_UPDATE, APPWIDGET_DELETED, options
+ * changes, etc. — goes to the AppWidgetProvider super implementation so
+ * onUpdate/onDeleted/onAppWidgetOptionsChanged actually fire.
+ */
+private fun isManualRefreshAction(intent: Intent): Boolean =
+    intent.action == Intent.ACTION_DATE_CHANGED ||
+        intent.action == Intent.ACTION_TIMEZONE_CHANGED
+
 // ---------------------------------------------------------------------------
-// Card widget (2x2) — one event with 距离/过去 tag, supports past events
+// Card widget (2x2) — one event, centered, no 距离 tag
 // ---------------------------------------------------------------------------
 
 class CardWidget : AppWidgetProvider() {
@@ -160,12 +232,7 @@ class CardWidget : AppWidgetProvider() {
     }
 
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == AppWidgetManager.ACTION_APPWIDGET_UPDATE) {
-            super.onReceive(context, intent)
-        } else {
-            // DATE_CHANGED / TIMEZONE_CHANGED: refresh everything.
-            push(context)
-        }
+        if (isManualRefreshAction(intent)) push(context) else super.onReceive(context, intent)
     }
 
     /** The launcher resized the widget — re-render the content. */
@@ -173,9 +240,14 @@ class CardWidget : AppWidgetProvider() {
         context: Context,
         appWidgetManager: AppWidgetManager,
         appWidgetId: Int,
-        newOptions: android.os.Bundle?,
+        newOptions: Bundle?,
     ) {
         updateCardWidget(context, appWidgetManager, appWidgetId)
+    }
+
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        appWidgetIds.forEach { WidgetPrefs.clearInstanceBinding(context, it) }
+        super.onDeleted(context, appWidgetIds)
     }
 
     companion object {
@@ -187,35 +259,55 @@ class CardWidget : AppWidgetProvider() {
     }
 }
 
-private fun updateCardWidget(
+internal fun updateCardWidget(
     context: Context,
     manager: AppWidgetManager,
     appWidgetId: Int,
 ) {
-    val event = singleEvent(context)
+    val event = eventForBinding(context, WidgetPrefs.resolveCardEventId(context, appWidgetId))
     val views = RemoteViews(context.packageName, R.layout.widget_card)
     if (event == null) {
-        views.setTextViewText(R.id.widget_tag, "")
         views.setTextViewText(R.id.widget_title, context.getString(R.string.widget_empty_title))
-        views.setTextViewText(R.id.widget_date, "点击打开 HyperDay 添加")
+        views.setTextViewText(R.id.widget_date, context.getString(R.string.widget_empty_hint))
         views.setTextViewText(R.id.widget_days, "--")
         views.setTextViewText(R.id.widget_days_unit, "")
         views.setOnClickPendingIntent(R.id.widget_root, openApp(context, 1000 + appWidgetId))
     } else {
-        val past = DateUtils.isPastEvent(event)
-        views.setTextViewText(R.id.widget_tag, if (past) "过去" else "距离")
         views.setTextViewText(R.id.widget_title, event.title)
         views.setTextViewText(R.id.widget_date, eventDateLine(event))
-        val days = DateUtils.dayNumber(event)
-        views.setTextViewText(R.id.widget_days, days.toString())
-        views.setTextViewText(R.id.widget_days_unit, "天")
+        when (dayDirection(DateUtils.dayDifference(event))) {
+            DayDirection.TODAY -> {
+                views.setTextViewText(R.id.widget_days, context.getString(R.string.widget_today))
+                views.setTextViewText(R.id.widget_days_unit, "")
+            }
+            DayDirection.AFTER -> {
+                views.setTextViewText(
+                    R.id.widget_days,
+                    DateUtils.dayNumber(event).toString(),
+                )
+                views.setTextViewText(
+                    R.id.widget_days_unit,
+                    context.getString(R.string.widget_days_after),
+                )
+            }
+            DayDirection.BEFORE -> {
+                views.setTextViewText(
+                    R.id.widget_days,
+                    DateUtils.dayNumber(event).toString(),
+                )
+                views.setTextViewText(
+                    R.id.widget_days_unit,
+                    context.getString(R.string.widget_days_before),
+                )
+            }
+        }
         views.setOnClickPendingIntent(R.id.widget_root, openEvent(context, event.id))
     }
     manager.updateAppWidget(appWidgetId, views)
 }
 
 // ---------------------------------------------------------------------------
-// List widget (4x2)
+// List widget (4x2) — multi-event feed, no per-instance binding
 // ---------------------------------------------------------------------------
 
 class ListWidget : AppWidgetProvider() {
@@ -229,11 +321,7 @@ class ListWidget : AppWidgetProvider() {
     }
 
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == AppWidgetManager.ACTION_APPWIDGET_UPDATE) {
-            super.onReceive(context, intent)
-        } else {
-            push(context)
-        }
+        if (isManualRefreshAction(intent)) push(context) else super.onReceive(context, intent)
     }
 
     /** The launcher resized the widget — re-render the content. */
@@ -241,7 +329,7 @@ class ListWidget : AppWidgetProvider() {
         context: Context,
         appWidgetManager: AppWidgetManager,
         appWidgetId: Int,
-        newOptions: android.os.Bundle?,
+        newOptions: Bundle?,
     ) {
         updateListWidget(context, appWidgetManager, appWidgetId)
     }
@@ -305,7 +393,7 @@ private fun updateListWidget(
 }
 
 // ---------------------------------------------------------------------------
-// Minimal widget (2x1)
+// Minimal widget (2x1) — one event, per-instance binding
 // ---------------------------------------------------------------------------
 
 class MinimalWidget : AppWidgetProvider() {
@@ -319,11 +407,7 @@ class MinimalWidget : AppWidgetProvider() {
     }
 
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == AppWidgetManager.ACTION_APPWIDGET_UPDATE) {
-            super.onReceive(context, intent)
-        } else {
-            push(context)
-        }
+        if (isManualRefreshAction(intent)) push(context) else super.onReceive(context, intent)
     }
 
     /** The launcher resized the widget — re-render the content. */
@@ -331,9 +415,14 @@ class MinimalWidget : AppWidgetProvider() {
         context: Context,
         appWidgetManager: AppWidgetManager,
         appWidgetId: Int,
-        newOptions: android.os.Bundle?,
+        newOptions: Bundle?,
     ) {
         updateMinimalWidget(context, appWidgetManager, appWidgetId)
+    }
+
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        appWidgetIds.forEach { WidgetPrefs.clearInstanceBinding(context, it) }
+        super.onDeleted(context, appWidgetIds)
     }
 
     companion object {
@@ -345,12 +434,15 @@ class MinimalWidget : AppWidgetProvider() {
     }
 }
 
-private fun updateMinimalWidget(
+internal fun updateMinimalWidget(
     context: Context,
     manager: AppWidgetManager,
     appWidgetId: Int,
 ) {
-    val event = feedEvents(context).firstOrNull()
+    val event = eventForBinding(
+        context,
+        WidgetPrefs.resolveMinimalEventId(context, appWidgetId),
+    )
     val views = RemoteViews(context.packageName, R.layout.widget_minimal)
     views.setTextViewText(R.id.widget_today, todayLine())
     if (event == null) {

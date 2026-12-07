@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Events list widget (4x2, resizable). Rows are injected in code; each
-      row carries its own 距离/过去 tag pill. Mirrors the card widget's
-      top anchoring: transparent widget_root, visible box 7dp below the
-      cell top that fills the host's actual drawable area (match_parent —
-      never computed from the reported options). -->
+      row carries its own 距离/过去 tag pill. The transparent widget_root
+      lets the visible box fill the host's actual drawable area with a
+      small 7dp top inset (match_parent — never computed from the reported
+      options). -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"

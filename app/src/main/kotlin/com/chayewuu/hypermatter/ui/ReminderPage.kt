@@ -9,6 +9,7 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,8 +51,6 @@ import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.layerBackdrop
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
@@ -113,7 +112,7 @@ fun ReminderPage(
                     navigationIcon = {
                         IconButton(onClick = onBack) {
                             Icon(
-                                imageVector = MiuixIcons.Back,
+                                imageVector = AppIcons.Back,
                                 contentDescription = "返回",
                                 tint = MiuixTheme.colorScheme.onBackground,
                             )
@@ -182,7 +181,8 @@ fun ReminderPage(
                             summary = "实时倒计时通知与系统开关",
                             onClick = onOpenLiveUpdates,
                         )
-                        if (enabled) {
+                        AnimatedVisibility(visible = enabled) {
+                            Column {
                             OverlayDropdownPreference(
                                 title = "提醒时间",
                                 summary = AdvanceItems.getOrElse(advanceDays) { "提前 1 天" },
@@ -207,12 +207,14 @@ fun ReminderPage(
                                     },
                                 )
                             }
+                            }
                         }
                     }
                 }
 
-                if (enabled && categories.isNotEmpty()) {
-                    item {
+                item(key = "reminder_categories") {
+                    AnimatedVisibility(visible = enabled && categories.isNotEmpty()) {
+                        Column {
                         Spacer(Modifier.height(12.dp))
                         SmallTitle(text = "提醒分组")
                         LiquidGlassCard(
@@ -245,11 +247,13 @@ fun ReminderPage(
                                 )
                             }
                         }
+                        }
                     }
                 }
 
-                if (enabled && events.isNotEmpty()) {
-                    item {
+                item(key = "reminder_events") {
+                    AnimatedVisibility(visible = enabled && events.isNotEmpty()) {
+                        Column {
                         Spacer(Modifier.height(12.dp))
                         SmallTitle(text = "提醒倒数日")
                         LiquidGlassCard(
@@ -275,6 +279,7 @@ fun ReminderPage(
                                     },
                                 )
                             }
+                        }
                         }
                     }
                 }

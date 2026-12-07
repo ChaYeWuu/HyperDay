@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     android:minWidth="110dp"
     android:minHeight="110dp"
     android:targetCellWidth="2"
@@ -9,4 +10,7 @@
     android:previewImage="@drawable/widget_card_preview"
     android:previewLayout="@layout/widget_card"
     android:description="@string/widget_card_desc"
-    android:widgetCategory="home_screen" />
+    android:configure="com.chayewuu.hypermatter.widget.CardWidgetConfigActivity"
+    android:widgetFeatures="reconfigurable"
+    android:widgetCategory="home_screen"
+    tools:targetApi="28" />

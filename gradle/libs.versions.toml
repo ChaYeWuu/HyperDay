@@ -1,12 +1,12 @@
 [versions]
-agp = "9.2.1"
-kotlin = "2.4.0"
-serialization = "1.7.3"
+agp = "9.5.3"
+kotlin = "2.5.0"
+serialization = "1.13.0"
 activityCompose = "1.13.0"
-navigationevent = "1.1.2"
+navigationevent = "1.2.0"
 coreKtx = "1.15.0"
 lifecycle = "2.8.7"
-miuix = "0.9.4-rc01"
+miuix = "0.9.5-rc05"
 backdrop = "2.0.1"
 desugarJdkLibs = "2.1.3"
 shizuku = "13.1.5"
@@ -22,8 +22,9 @@ androidx-compose-ui-graphics = { group = "androidx.compose.ui", name = "ui-graph
 kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "serialization" }
 miuix-ui = { group = "top.yukonga.miuix.kmp", name = "miuix-ui-android", version.ref = "miuix" }
 miuix-preference = { group = "top.yukonga.miuix.kmp", name = "miuix-preference-android", version.ref = "miuix" }
-miuix-icons = { group = "top.yukonga.miuix.kmp", name = "miuix-icons-android", version.ref = "miuix" }
-miuix-shader = { group = "top.yukonga.miuix.kmp", name = "miuix-shader-android", version.ref = "miuix" }
+miuix-icons-symbol = { group = "top.yukonga.miuix.kmp", name = "miuix-icons-symbol-android", version.ref = "miuix" }
+miuix-material = { group = "top.yukonga.miuix.kmp", name = "miuix-material-android", version.ref = "miuix" }
+miuix-glass = { group = "top.yukonga.miuix.kmp", name = "miuix-glass-android", version.ref = "miuix" }
 miuix-blur = { group = "top.yukonga.miuix.kmp", name = "miuix-blur-android", version.ref = "miuix" }
 miuix-nav = { group = "top.yukonga.miuix.kmp", name = "miuix-nav-android", version.ref = "miuix" }
 kyant-backdrop = { group = "io.github.kyant0", name = "backdrop", version.ref = "backdrop" }

@@ -1,0 +1,5 @@
+<resources>
+    <string name="category_picker_title">分类</string>
+    <string name="category_picker_uncategorized">未分类</string>
+    <string name="category_picker_start_date">起始日期</string>
+</resources>

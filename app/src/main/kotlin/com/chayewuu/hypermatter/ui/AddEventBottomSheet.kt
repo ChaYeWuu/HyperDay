@@ -3,6 +3,8 @@ package com.chayewuu.hypermatter.ui
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -50,10 +52,6 @@ import top.yukonga.miuix.kmp.basic.NumberPicker
 import top.yukonga.miuix.kmp.basic.NumberPickerDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
-import top.yukonga.miuix.kmp.icon.extended.Close
-import top.yukonga.miuix.kmp.icon.extended.Ok
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
@@ -125,12 +123,16 @@ private fun repeatOptionOf(raw: Int?): Int {
  * headers, three visible wheel rows, primary-colored selection without a
  * heavy selection block, a 农历 switch, and equal-width 取消/确定 buttons
  * at the bottom with a 20dp gap.
+ *
+ * [initialCategory] seeds a brand-new event's category (the home page's
+ * active filter); [editEvent] wins when editing.
  */
 @Composable
 fun AddEventBottomSheet(
     show: Boolean,
     onDismiss: () -> Unit,
     editEvent: CountdownEvent? = null,
+    initialCategory: String? = null,
     onDismissFinished: (() -> Unit)? = null,
     onConfirm: (
         title: String,
@@ -152,6 +154,8 @@ fun AddEventBottomSheet(
     val view = LocalView.current
     val categoryStore = LocalCategoryStore.current
     val categories by categoryStore.categories.collectAsState()
+    val categoryPickerTitle = stringResource(R.string.category_picker_title)
+    val uncategorizedLabel = stringResource(R.string.category_picker_uncategorized)
 
     // Edit mode: the sheet is freshly composed for each edit target, so a
     // plain remember{} seeded from the event gives the prefilled draft.
@@ -163,13 +167,28 @@ fun AddEventBottomSheet(
     val initialLunar = editEvent?.let { DateUtils.isLunarCalendar(it) } ?: false
     val initialLunarDate = if (initialLunar) LunarCalendar.solarToLunar(initialDate) else null
 
+    // A new event opened from a filtered home page inherits that category.
+    // Editing always wins: the stored event's category is authoritative,
+    // including an intentionally uncategorized (null) event.
+    val initialCategoryId = if (editEvent != null) editEvent.category else initialCategory
+    // 纪念日 / 生日 are yearly by default, seeded from the chosen anchor
+    // date (the real starting date, never the next occurrence). Only for
+    // brand-new events.
+    val autoAnnualInitialCategory = editEvent == null &&
+        (initialCategoryId == CategoryStore.ID_ANNIVERSARY ||
+            initialCategoryId == CategoryStore.ID_BIRTHDAY)
+
     var title by remember { mutableStateOf(editEvent?.title ?: "") }
     var note by remember { mutableStateOf(editEvent?.note ?: "") }
     var year by remember { mutableIntStateOf(initialDate.year) }
     var month by remember { mutableIntStateOf(initialDate.monthValue) }
     var day by remember { mutableIntStateOf(initialDate.dayOfMonth) }
     // UI repeat option 0..4 (legacy 5 is shown as 每年 + 农历).
-    var repeatType by remember { mutableIntStateOf(repeatOptionOf(editEvent?.repeatType)) }
+    var repeatType by remember {
+        mutableIntStateOf(
+            if (autoAnnualInitialCategory) 4 else repeatOptionOf(editEvent?.repeatType),
+        )
+    }
     // Per-event calendar choice; applies to whichever repeat type is active.
     var isLunar by remember { mutableStateOf(initialLunar) }
     // Sign-encoded lunar month (negative = leap), see LunarCalendar.
@@ -184,20 +203,38 @@ fun AddEventBottomSheet(
     var lunarDay by remember { mutableStateOf(editEvent?.lunarDay ?: initialLunarDate?.day) }
     // Per-type repeat config drafts.
     var weekday by remember { mutableIntStateOf(editEvent?.repeatWeekday ?: initialDate.dayOfWeek.value) }
-    var monthDay by remember { mutableIntStateOf(editEvent?.repeatMonthDay ?: initialDate.dayOfMonth) }
-    var yearMonth by remember { mutableIntStateOf(editEvent?.repeatYearMonth ?: initialDate.monthValue) }
+    var monthDay by remember {
+        mutableIntStateOf(
+            if (autoAnnualInitialCategory) initialDate.dayOfMonth
+            else editEvent?.repeatMonthDay ?: initialDate.dayOfMonth,
+        )
+    }
+    var yearMonth by remember {
+        mutableIntStateOf(
+            if (autoAnnualInitialCategory) initialDate.monthValue
+            else editEvent?.repeatYearMonth ?: initialDate.monthValue,
+        )
+    }
     var hour by remember { mutableIntStateOf(editEvent?.timeHour ?: 9) }
     var minute by remember { mutableIntStateOf(editEvent?.timeMinute ?: 0) }
     var page by remember { mutableStateOf(AddSheetPage.FORM) }
     // Category draft: null = uncategorized.
-    var category by remember { mutableStateOf(editEvent?.category) }
+    var category by remember { mutableStateOf(initialCategoryId) }
     // True while repeatType==4 was auto-set by picking the 纪念日 category
     // (not chosen manually in the repeat dropdown): leaving 纪念日 then
     // reverts the draft back to 不重复.
-    var anniversaryAutoRepeat by remember { mutableStateOf(false) }
+    var anniversaryAutoRepeat by remember {
+        mutableStateOf(
+            editEvent == null && initialCategoryId == CategoryStore.ID_ANNIVERSARY,
+        )
+    }
     // Same idea for 生日: yearly by default, but the recurrence month/day
     // come from the birth-date picker on the form itself.
-    var birthdayAutoRepeat by remember { mutableStateOf(false) }
+    var birthdayAutoRepeat by remember {
+        mutableStateOf(
+            editEvent == null && initialCategoryId == CategoryStore.ID_BIRTHDAY,
+        )
+    }
 
     // Date-picker draft (the physical solar date is the source of truth;
     // switching 公历/农历 only changes how it is displayed/edited, so the
@@ -206,12 +243,13 @@ fun AddEventBottomSheet(
     var pickerLunar by remember { mutableStateOf(initialLunar) }
 
     val isBirthdayCategory = category == CategoryStore.ID_BIRTHDAY
+    val isAnniversaryCategory = category == CategoryStore.ID_ANNIVERSARY
 
-    // Wheel styling: primary for the centered value, weakened for the rest,
-    // and no selection background block (NumberPicker has none).
+    // Wheel styling: primary for the centered value and a readable standard
+    // secondary for the rest (no selection background block).
     val pickerColors = NumberPickerDefaults.colors(
         selectedTextColor = MiuixTheme.colorScheme.primary,
-        unselectedTextColor = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        unselectedTextColor = MiuixTheme.colorScheme.onSurfaceSecondary,
     )
     val pickerTextStyle = MiuixTheme.textStyles.title2
     val headerStyle = MiuixTheme.textStyles.footnote2
@@ -315,7 +353,7 @@ fun AddEventBottomSheet(
                 monthDay = picked.dayOfMonth
             }
         }
-        if (isBirthdayCategory) {
+        if (isBirthdayCategory || isAnniversaryCategory) {
             yearMonth = picked.monthValue
             monthDay = picked.dayOfMonth
         }
@@ -474,7 +512,7 @@ fun AddEventBottomSheet(
                 },
             ) {
                 Icon(
-                    imageVector = if (page == AddSheetPage.FORM) MiuixIcons.Close else MiuixIcons.Back,
+                    imageVector = if (page == AddSheetPage.FORM) AppIcons.Close else AppIcons.Back,
                     contentDescription = stringResource(
                         if (page == AddSheetPage.FORM) R.string.date_editor_cancel
                         else R.string.date_editor_back,
@@ -558,7 +596,7 @@ fun AddEventBottomSheet(
                     },
                 ) {
                     Icon(
-                        imageVector = MiuixIcons.Ok,
+                        imageVector = AppIcons.Ok,
                         contentDescription = "确定",
                         tint = if (title.isNotBlank() || page != AddSheetPage.FORM)
                             MiuixTheme.colorScheme.primary
@@ -641,18 +679,19 @@ fun AddEventBottomSheet(
                             title = stringResource(
                                 when {
                                     isBirthdayCategory -> R.string.date_editor_birth_date
+                                    isAnniversaryCategory -> R.string.category_picker_start_date
                                     repeatType == 1 -> R.string.date_editor_time
                                     else -> R.string.date_editor_date
                                 },
                             ),
                             summary = when {
-                                repeatType == 0 || isBirthdayCategory ->
+                                repeatType == 0 || isBirthdayCategory || isAnniversaryCategory ->
                                     DateUtils.formatTargetDate(anchorDate.toEpochDay(), isLunar)
                                 repeatType == 2 -> DateUtils.weekdayName(weekday)
                                 else -> repeatSummary.removePrefix(RepeatItems[repeatType]).trimStart()
                             },
                             onClick = {
-                                if (repeatType == 0 || isBirthdayCategory) {
+                                if (repeatType == 0 || isBirthdayCategory || isAnniversaryCategory) {
                                     openDatePicker()
                                 } else {
                                     view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
@@ -662,12 +701,12 @@ fun AddEventBottomSheet(
                             },
                         )
                         // Category: 未分类 + every category (built-in & custom).
-                        val categoryItems = listOf("未分类") + categories.map { it.name }
+                        val categoryItems = listOf(uncategorizedLabel) + categories.map { it.name }
                         val categoryIndex = if (category == null) 0
                         else categories.indexOfFirst { it.id == category } + 1
                         OverlayDropdownPreference(
-                            title = "分类",
-                            summary = if (categoryIndex in categoryItems.indices) categoryItems[categoryIndex] else "未分类",
+                            title = categoryPickerTitle,
+                            summary = if (categoryIndex in categoryItems.indices) categoryItems[categoryIndex] else uncategorizedLabel,
                             items = categoryItems,
                             selectedIndex = categoryIndex,
                             showValue = false,
@@ -830,7 +869,13 @@ fun AddEventBottomSheet(
 
                     Spacer(Modifier.height(16.dp))
 
-                    when (repeatType) {
+                    AnimatedContent(
+                        targetState = repeatType to isLunar,
+                        transitionSpec = { fadeIn() togetherWith fadeOut() },
+                        label = "repeatConfiguration",
+                    ) { (configuredType, lunarCalendar) ->
+                    val isLunar = lunarCalendar
+                    when (configuredType) {
                         // 每天 → time of day
                         1 -> Card(
                             modifier = Modifier.fillMaxWidth(),
@@ -1045,15 +1090,19 @@ fun AddEventBottomSheet(
                             }
                         }
                     }
+                    }
                 }
 
                 AddSheetPage.DATE -> {
                     val solar = pickerDate
                     val lunar = LunarCalendar.solarToLunar(solar)
-                    val lunarText = "农历${lunar.year}年${LunarCalendar.monthLabel(lunar.month, lunar.isLeapMonth)}${DateUtils.lunarDayName(lunar.day)}"
-                    val solarText = "${solar.year}年${solar.monthValue}月${solar.dayOfMonth}日"
-                    val summary = if (pickerLunar) "$lunarText · $solarText" else "$solarText · $lunarText"
-                    val baseSolarRange = if (isBirthdayCategory) {
+                    // Selected-calendar date + full Chinese weekday only:
+                    // never mix the solar and lunar readings in one line.
+                    val summaryDate = DateUtils.formatTargetDate(solar.toEpochDay(), pickerLunar)
+                    val summaryWeekday = "星期" +
+                        DateUtils.weekdayName(solar.dayOfWeek.value).removePrefix("周")
+                    val summary = "$summaryDate $summaryWeekday"
+                    val baseSolarRange = if (isBirthdayCategory || isAnniversaryCategory) {
                         (today.year - 120)..today.year
                     } else {
                         (today.year - 50)..(today.year + 50)
@@ -1072,33 +1121,21 @@ fun AddEventBottomSheet(
                     ) {
                         Text(
                             text = summary,
-                            color = MiuixTheme.colorScheme.primary,
-                            style = MiuixTheme.textStyles.subtitle,
-                            modifier = Modifier.padding(horizontal = 16.dp),
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            style = MiuixTheme.textStyles.title4,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp),
                         )
                         Spacer(Modifier.height(12.dp))
-                        Card(modifier = Modifier.fillMaxWidth()) {
-                            SwitchPreference(
-                                checked = pickerLunar,
-                                onCheckedChange = { checked ->
-                                    pickerLunar = checked
-                                    // Keep the selected day inside the lunar
-                                    // table (1900-01-31 .. 2101-01-28) so the
-                                    // lunar wheels always read back the day.
-                                    if (checked && pickerDate.isAfter(LunarCalendar.MAX_SOLAR_DATE)) {
-                                        pickerDate = LunarCalendar.MAX_SOLAR_DATE
-                                    }
-                                },
-                                title = "农历",
-                                summary = "切换公历/农历时保持同一天",
-                            )
-                        }
-                        Spacer(Modifier.height(12.dp))
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            insideMargin = PaddingValues(16.dp),
+                        // Flat, calendar-like sheet: wheels first, then the
+                        // bare 农历 switch — no per-section cards.
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp),
                         ) {
-                            Column {
                                 Row {
                                     Text(
                                         text = "年",
@@ -1122,11 +1159,12 @@ fun AddEventBottomSheet(
                                         color = headerColor,
                                     )
                                 }
+                                Crossfade(targetState = pickerLunar, label = "calendarWheels") { lunarPicker ->
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    if (pickerLunar) {
+                                    if (lunarPicker) {
                                         val lunarMonths = LunarCalendar.monthsOf(lunar.year)
                                         val monthIndex = lunarMonths
                                             .indexOfFirst {
@@ -1212,7 +1250,7 @@ fun AddEventBottomSheet(
                                                 )
                                             },
                                             range = 1..12,
-                                            label = { "$it" },
+                                            label = { "%02d".format(it) },
                                             visibleItemCount = 3,
                                             wrapAround = true,
                                             colors = pickerColors,
@@ -1227,7 +1265,7 @@ fun AddEventBottomSheet(
                                                 )
                                             },
                                             range = 1..solar.lengthOfMonth(),
-                                            label = { "$it" },
+                                            label = { "%02d".format(it) },
                                             visibleItemCount = 3,
                                             wrapAround = true,
                                             colors = pickerColors,
@@ -1236,8 +1274,22 @@ fun AddEventBottomSheet(
                                         )
                                     }
                                 }
-                            }
+                                }
                         }
+                        Spacer(Modifier.height(8.dp))
+                        SwitchPreference(
+                            checked = pickerLunar,
+                            onCheckedChange = { checked ->
+                                pickerLunar = checked
+                                // Keep the selected day inside the lunar
+                                // table (1900-01-31 .. 2101-01-28) so the
+                                // lunar wheels always read back the day.
+                                if (checked && pickerDate.isAfter(LunarCalendar.MAX_SOLAR_DATE)) {
+                                    pickerDate = LunarCalendar.MAX_SOLAR_DATE
+                                }
+                            },
+                            title = "农历",
+                        )
                         Spacer(Modifier.height(20.dp))
                         Row(
                             modifier = Modifier
@@ -1294,9 +1346,9 @@ private fun SelectRow(
             style = MiuixTheme.textStyles.body1,
             modifier = Modifier.weight(1f),
         )
-        if (selected) {
+        AnimatedVisibility(visible = selected) {
             Icon(
-                imageVector = MiuixIcons.Ok,
+                imageVector = AppIcons.Ok,
                 contentDescription = "已选择",
                 tint = MiuixTheme.colorScheme.primary,
             )

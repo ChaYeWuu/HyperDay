@@ -1,5 +1,7 @@
 package com.chayewuu.hypermatter.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -42,6 +44,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -62,9 +65,6 @@ import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.layerBackdrop
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
-import top.yukonga.miuix.kmp.icon.extended.Ok
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
@@ -105,6 +105,8 @@ fun ThemePage(
     val settingsStore = LocalSettingsStore.current
     val colorMode by settingsStore.colorMode.collectAsState()
     val appStyle by settingsStore.appStyle.collectAsState()
+    val floatingBottomBar by settingsStore.floatingBottomBar.collectAsState()
+    val glassBottomBar by settingsStore.glassBottomBar.collectAsState()
     val monetColor by settingsStore.monetColor.collectAsState()
     val monetPaletteStyle by settingsStore.monetPaletteStyle.collectAsState()
     val monetSeedColor by settingsStore.monetSeedColor.collectAsState()
@@ -124,7 +126,7 @@ fun ThemePage(
                     navigationIcon = {
                         IconButton(onClick = onBack) {
                             Icon(
-                                imageVector = MiuixIcons.Back,
+                                imageVector = AppIcons.Back,
                                 contentDescription = "返回",
                                 tint = MiuixTheme.colorScheme.onSurface,
                             )
@@ -202,11 +204,31 @@ fun ThemePage(
                     ) {
                         OverlayDropdownPreference(
                             title = "应用风格",
-                            summary = "切换应用的整体视觉风格",
+                            summary = "设置内容卡片材质，底部导航可独立设置",
                             items = listOf("经典", "液态玻璃"),
                             selectedIndex = appStyle,
                             renderInRootScaffold = false,
                             onSelectedIndexChange = { settingsStore.setAppStyle(it) },
+                        )
+                    }
+                }
+
+                item {
+                    SmallTitle(text = stringResource(R.string.navigation_appearance))
+                    LiquidGlassCard(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                    ) {
+                        SwitchPreference(
+                            title = stringResource(R.string.navigation_floating),
+                            summary = stringResource(R.string.navigation_floating_summary),
+                            checked = floatingBottomBar,
+                            onCheckedChange = settingsStore::setFloatingBottomBar,
+                        )
+                        SwitchPreference(
+                            title = stringResource(R.string.navigation_glass),
+                            summary = stringResource(R.string.navigation_glass_summary),
+                            checked = glassBottomBar,
+                            onCheckedChange = settingsStore::setGlassBottomBar,
                         )
                     }
                 }
@@ -225,7 +247,8 @@ fun ThemePage(
                             checked = monetColor,
                             onCheckedChange = { settingsStore.setMonetColor(it) },
                         )
-                        if (monetColor) {
+                        AnimatedVisibility(visible = monetColor) {
+                            Column {
                             // -1 = follow wallpaper (null seed); 0..6 = preset index
                             val seedIndex = monetSeedColor
                                 ?.let { c -> PresetSeedColors.indexOf(c) }
@@ -252,6 +275,7 @@ fun ThemePage(
                                 renderInRootScaffold = false,
                                 onSelectedIndexChange = { settingsStore.setMonetPaletteStyle(it - 1) },
                             )
+                            }
                         }
                     }
                 }
@@ -307,10 +331,14 @@ private fun AppearanceCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val borderColor = if (selected)
-        MiuixTheme.colorScheme.primary
-    else
-        Color.Transparent
+    val borderColor by animateColorAsState(
+        if (selected) MiuixTheme.colorScheme.primary else Color.Transparent,
+        label = "appearanceBorder",
+    )
+    val labelColor by animateColorAsState(
+        if (selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        label = "appearanceLabel",
+    )
     Column(modifier = modifier) {
         Box(
             modifier = Modifier
@@ -374,10 +402,7 @@ private fun AppearanceCard(
             text = label,
             fontSize = 15.sp,
             fontWeight = FontWeight.Bold,
-            color = if (selected)
-                MiuixTheme.colorScheme.primary
-            else
-                MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            color = labelColor,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 8.dp, bottom = 8.dp),

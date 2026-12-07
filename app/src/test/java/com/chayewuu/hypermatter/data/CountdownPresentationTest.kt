@@ -1,0 +1,75 @@
+package com.chayewuu.hypermatter.data
+
+import java.time.LocalDate
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class CountdownPresentationTest {
+    private val now = LocalDate.of(2026, 12, 7)
+    private fun event(date: LocalDate) = CountdownEvent("test", "test", date.toEpochDay())
+
+    @Test fun unitsCycleWithoutSkipping() {
+        assertEquals(CountdownUnit.WEEKS, CountdownUnit.DAYS.next())
+        assertEquals(CountdownUnit.MONTHS, CountdownUnit.WEEKS.next())
+        assertEquals(CountdownUnit.DAYS, CountdownUnit.MONTHS.next())
+    }
+
+    @Test fun sameTargetHasDaysWeeksAndCalendarMonths() {
+        val event = event(LocalDate.of(2027, 11, 4))
+        assertEquals("332", DateUtils.countdownValue(event, CountdownUnit.DAYS, now))
+        assertEquals("47周3天", DateUtils.countdownValue(event, CountdownUnit.WEEKS, now))
+        assertEquals("10个月28天", DateUtils.countdownValue(event, CountdownUnit.MONTHS, now))
+    }
+
+    @Test fun todayDoesNotCreateNegativeParts() {
+        val event = event(now)
+        assertEquals("0", DateUtils.countdownValue(event, CountdownUnit.DAYS, now))
+        assertEquals("0周0天", DateUtils.countdownValue(event, CountdownUnit.WEEKS, now))
+        assertEquals("0个月0天", DateUtils.countdownValue(event, CountdownUnit.MONTHS, now))
+    }
+
+    @Test fun pastSpanUsesPositiveMagnitude() {
+        val event = event(now.minusDays(15))
+        assertEquals("2周1天", DateUtils.countdownValue(event, CountdownUnit.WEEKS, now))
+    }
+
+    @Test fun monthsAreNotApproximatedAsThirtyDays() {
+        val start = LocalDate.of(2025, 1, 31)
+        val event = event(LocalDate.of(2025, 3, 1))
+        assertEquals("1个月1天", DateUtils.countdownValue(event, CountdownUnit.MONTHS, start))
+    }
+
+    @Test fun monthTotalsDoNotTurnIntoYears() {
+        val event = event(LocalDate.of(2028, 1, 8))
+        assertEquals("13个月1天", DateUtils.countdownValue(event, CountdownUnit.MONTHS, now))
+    }
+
+    @Test fun anniversaryKeepsElapsedAndNextOccurrenceSeparate() {
+        val event = event(LocalDate.of(2020, 12, 21)).copy(
+            category = CategoryStore.ID_ANNIVERSARY,
+            repeatType = 4,
+        )
+        assertEquals(2177L, DateUtils.anniversaryElapsedDays(event, now))
+        assertEquals(LocalDate.of(2026, 12, 21), DateUtils.effectiveDate(event, now))
+        assertEquals("14", DateUtils.countdownValue(event, CountdownUnit.DAYS, now))
+    }
+
+    @Test fun futureAnniversaryHasNotAccumulatedElapsedDays() {
+        assertNull(DateUtils.anniversaryElapsedDays(
+            event(now.plusDays(1)).copy(category = CategoryStore.ID_ANNIVERSARY), now,
+        ))
+        assertNull(DateUtils.anniversaryElapsedDays(event(now.minusDays(1)), now))
+    }
+
+    @Test fun birthdayShowsZodiacBeforeAge() {
+        val birth = LocalDate.of(2004, 11, 4)
+        val event = event(birth).copy(
+            category = CategoryStore.ID_BIRTHDAY,
+            birthEpochDay = birth.toEpochDay(),
+            repeatType = 4,
+        )
+        assertEquals("属猴 · 距离 23 岁", DateUtils.birthdayLine(event, now))
+        assertEquals("属猴 · 22 岁", DateUtils.birthdayLine(event, LocalDate.of(2026, 11, 4)))
+    }
+}

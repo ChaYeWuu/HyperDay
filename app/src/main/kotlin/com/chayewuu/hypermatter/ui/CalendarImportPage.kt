@@ -4,6 +4,10 @@ import android.Manifest
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -54,8 +58,6 @@ import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.layerBackdrop
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -93,6 +95,7 @@ fun CalendarImportPage(onBack: () -> Unit) {
     var loading by remember { mutableStateOf(false) }
     var reloadTick by remember { mutableStateOf(0) }
     var showImportDialog by remember { mutableStateOf(false) }
+    var importDialogCount by remember { mutableStateOf(0) }
 
     // System events already mirrored into the app: shown as imported, not
     // offered for a first-time import (re-importing only updates them).
@@ -127,6 +130,7 @@ fun CalendarImportPage(onBack: () -> Unit) {
     }
 
     fun runImport() {
+        if (!showImportDialog) return
         showImportDialog = false
         val picked = candidates.filter { it.sourceRef in selected }
         if (picked.isEmpty()) return
@@ -152,7 +156,7 @@ fun CalendarImportPage(onBack: () -> Unit) {
                     navigationIcon = {
                         IconButton(onClick = onBack) {
                             Icon(
-                                imageVector = MiuixIcons.Back,
+                                imageVector = AppIcons.Back,
                                 contentDescription = "返回",
                                 tint = MiuixTheme.colorScheme.onBackground,
                             )
@@ -185,7 +189,8 @@ fun CalendarImportPage(onBack: () -> Unit) {
                     ),
                 ) {
                     if (!permissionGranted) {
-                        item {
+                        item(key = "calendarPermission") {
+                            Column(Modifier.animateItem()) {
                             SmallTitle(text = "读取系统日历")
                             LiquidGlassCard(
                                 modifier = Modifier
@@ -198,9 +203,11 @@ fun CalendarImportPage(onBack: () -> Unit) {
                                     onClick = { permissionLauncher.launch(calendarPermissions) },
                                 )
                             }
+                            }
                         }
                     } else {
-                        item {
+                        item(key = "importActions") {
+                            Column(Modifier.animateItem()) {
                             SmallTitle(text = "导入")
                             LiquidGlassCard(
                                 modifier = Modifier
@@ -215,7 +222,10 @@ fun CalendarImportPage(onBack: () -> Unit) {
                                         else -> "已选 ${selected.size}/${candidates.size} 个日程"
                                     },
                                     enabled = !loading && selected.isNotEmpty(),
-                                    onClick = { showImportDialog = true },
+                                    onClick = {
+                                        importDialogCount = selected.size
+                                        showImportDialog = true
+                                    },
                                 )
                                 ArrowPreference(
                                     title = "重新读取",
@@ -228,49 +238,47 @@ fun CalendarImportPage(onBack: () -> Unit) {
                                     onClick = { reloadTick++ },
                                 )
                             }
+                            }
                         }
 
-                        if (loading) {
-                            item {
-                                Text(
-                                    text = "正在读取系统日历…",
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                    style = MiuixTheme.textStyles.body2,
-                                    modifier = Modifier.padding(
-                                        start = 28.dp,
-                                        top = 16.dp,
-                                        bottom = 8.dp,
-                                    ),
-                                )
-                            }
-                        } else if (candidates.isEmpty()) {
-                            item {
-                                Text(
-                                    text = if (systemEvents.isEmpty()) {
-                                        "系统日历里还没有日程"
-                                    } else {
-                                        "系统日历中的日程都已导入"
+                        if (loading || candidates.isEmpty()) {
+                            item(key = "calendarStatus") {
+                                AnimatedContent(
+                                    targetState = when {
+                                        loading -> "正在读取系统日历…"
+                                        systemEvents.isEmpty() -> "系统日历里还没有日程"
+                                        else -> "系统日历中的日程都已导入"
                                     },
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                    style = MiuixTheme.textStyles.body2,
-                                    modifier = Modifier.padding(
-                                        start = 28.dp,
-                                        top = 16.dp,
-                                        bottom = 8.dp,
-                                    ),
-                                )
+                                    transitionSpec = { fadeIn() togetherWith fadeOut() },
+                                    modifier = Modifier.animateItem(),
+                                    label = "calendarImportStatus",
+                                ) { status ->
+                                    Text(
+                                        text = status,
+                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                        style = MiuixTheme.textStyles.body2,
+                                        modifier = Modifier.padding(
+                                            start = 28.dp,
+                                            top = 16.dp,
+                                            bottom = 8.dp,
+                                        ),
+                                    )
+                                }
                             }
                         } else {
                             // One group per system calendar, one check row per event.
                             val groups = candidates.groupBy { it.calendarName }
                             groups.forEach { (calendarName, groupEvents) ->
                                 item(key = "group_$calendarName") {
-                                    Spacer(Modifier.height(12.dp))
-                                    SmallTitle(text = calendarName)
+                                    Column(Modifier.animateItem()) {
+                                        Spacer(Modifier.height(12.dp))
+                                        SmallTitle(text = calendarName)
+                                    }
                                 }
                                 item(key = "card_$calendarName") {
                                     LiquidGlassCard(
                                         modifier = Modifier
+                                            .animateItem()
                                             .fillMaxWidth()
                                             .padding(horizontal = 12.dp),
                                     ) {
@@ -322,12 +330,11 @@ fun CalendarImportPage(onBack: () -> Unit) {
 
             // Confirmation must live inside THIS Scaffold's content lambda and
             // opt out of the root scaffold (this page covers it).
-            if (showImportDialog) {
                 OverlayDialog(
                     title = "导入日程",
-                    summary = "将把已选的 ${selected.size} 个系统日程导入为倒数日，" +
+                    summary = "将把已选的 $importDialogCount 个系统日程导入为倒数日，" +
                         "已导入过的日程会更新而不是重复添加。确定继续吗？",
-                    show = true,
+                    show = showImportDialog,
                     onDismissRequest = { showImportDialog = false },
                     renderInRootScaffold = false,
                 ) {
@@ -348,7 +355,6 @@ fun CalendarImportPage(onBack: () -> Unit) {
                         )
                     }
                 }
-            }
         }
     }
 }

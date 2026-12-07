@@ -4,6 +4,10 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -65,10 +69,6 @@ import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.layerBackdrop
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
-import top.yukonga.miuix.kmp.icon.extended.More
-import top.yukonga.miuix.kmp.icon.extended.Update
 import top.yukonga.miuix.kmp.menu.OverlayIconDropdownMenu
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.squircle.squircleClip
@@ -393,7 +393,7 @@ fun UpdatePage(onBack: () -> Unit, onOpenSettings: () -> Unit) {
                     navigationIcon = {
                         IconButton(onClick = onBack) {
                             Icon(
-                                imageVector = MiuixIcons.Back,
+                                imageVector = AppIcons.Back,
                                 contentDescription = "返回",
                                 tint = MiuixTheme.colorScheme.onBackground,
                             )
@@ -418,7 +418,7 @@ fun UpdatePage(onBack: () -> Unit, onOpenSettings: () -> Unit) {
                             modifier = Modifier.size(40.dp),
                         ) {
                             Icon(
-                                imageVector = MiuixIcons.More,
+                                imageVector = AppIcons.More,
                                 contentDescription = "更多选项",
                                 tint = MiuixTheme.colorScheme.onBackground,
                             )
@@ -452,23 +452,30 @@ fun UpdatePage(onBack: () -> Unit, onOpenSettings: () -> Unit) {
                 ) {
                     item(key = "update_status") {
                         Icon(
-                            imageVector = MiuixIcons.Update,
+                            imageVector = AppIcons.Update,
                             contentDescription = null,
                             modifier = Modifier.size(96.dp),
                             tint = MiuixTheme.colorScheme.primary,
                         )
-                        Text(
-                            text = statusText,
-                            modifier = Modifier.padding(top = 20.dp),
-                            style = MiuixTheme.textStyles.title2,
-                            color = MiuixTheme.colorScheme.onSurface,
-                        )
-                        Text(
-                            text = versionText,
-                            modifier = Modifier.padding(top = 6.dp),
-                            style = MiuixTheme.textStyles.body2,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        )
+                        AnimatedContent(
+                            targetState = statusText to versionText,
+                            label = "updateStatus",
+                        ) { (status, version) ->
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(
+                                    text = status,
+                                    modifier = Modifier.padding(top = 20.dp),
+                                    style = MiuixTheme.textStyles.title2,
+                                    color = MiuixTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = version,
+                                    modifier = Modifier.padding(top = 6.dp),
+                                    style = MiuixTheme.textStyles.body2,
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                )
+                            }
+                        }
                     }
 
                     item(key = "changelog") {
@@ -490,14 +497,16 @@ fun UpdatePage(onBack: () -> Unit, onOpenSettings: () -> Unit) {
                                 style = MiuixTheme.textStyles.title3,
                                 color = MiuixTheme.colorScheme.onSurface,
                             )
-                            if (changelog.isEmpty()) {
+                            AnimatedContent(targetState = changelog, label = "updateChangelog") { changes ->
+                            Column {
+                            if (changes.isEmpty()) {
                                 Text(
                                     text = "暂无更新日志",
                                     style = MiuixTheme.textStyles.body2,
                                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                 )
                             } else {
-                                changelog.forEach { change ->
+                                changes.forEach { change ->
                                     val displayChange = parseChange(change)
                                     Row(
                                         modifier = Modifier
@@ -521,6 +530,8 @@ fun UpdatePage(onBack: () -> Unit, onOpenSettings: () -> Unit) {
                                         )
                                     }
                                 }
+                            }
+                            }
                             }
                         }
                     }
@@ -600,12 +611,17 @@ private fun UpdateProgressButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val animatedProgress = animateFloatAsState(
+        targetValue = if (showProgress) progress.coerceIn(0f, 1f) else 0f,
+        animationSpec = tween(180),
+        label = "downloadProgress",
+    )
     val progressColor = MiuixTheme.colorScheme.primary
-    val trackColor = when {
+    val trackColor by animateColorAsState(when {
         showProgress -> lerp(MiuixTheme.colorScheme.secondaryVariant, Color.Black, 0.10f)
         muted -> lerp(MiuixTheme.colorScheme.secondaryVariant, Color.Black, 0.06f)
         else -> progressColor
-    }
+    }, label = "updateButtonTrack")
     val contentColor = if (enabled) {
         when {
             showProgress -> Color.White
@@ -627,13 +643,15 @@ private fun UpdateProgressButton(
                 if (showProgress) {
                     drawRect(
                         color = progressColor,
-                        size = Size(size.width * progress.coerceIn(0f, 1f), size.height),
+                        size = Size(size.width * animatedProgress.value, size.height),
                     )
                 }
             }
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
+        // Keep percentage text immediate: frequent progress ticks should not
+        // restart a content transition. The fill itself is smoothly animated.
         Text(
             text = text,
             style = MiuixTheme.textStyles.button,

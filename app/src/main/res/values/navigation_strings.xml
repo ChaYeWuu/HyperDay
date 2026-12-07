@@ -1,0 +1,7 @@
+<resources>
+    <string name="navigation_appearance">底部导航</string>
+    <string name="navigation_floating">悬浮底栏</string>
+    <string name="navigation_floating_summary">关闭时贴底显示，可与玻璃材质自由组合</string>
+    <string name="navigation_glass">玻璃材质</string>
+    <string name="navigation_glass_summary">为底栏启用上游玻璃效果；不支持时自动回退</string>
+</resources>
