@@ -453,9 +453,15 @@ fun EventDetailPage(
     val wallpaperTextDark = hasWallpaper && wpLum * (1f - effBgDim) > 0.5f
     val overlayTextColor =
         if (wallpaperTextDark) Color(0xFF1B1B1F) else Color.White
-    val onCard =
-        if (wallpaperConfigured) overlayTextColor
-        else MiuixTheme.colorScheme.onSurface
+    // Classic glass's light-theme HardLight blend makes the card milky
+    // regardless of a dark wallpaper. Its text must follow that material,
+    // not reuse the bare wallpaper's white contrast color.
+    val classicGlass = glassMode && liquidBackdrop == null
+    val onCard = when {
+        classicGlass -> if (isDarkTheme) Color.White else Color(0xFF1B1B1F)
+        wallpaperConfigured -> overlayTextColor
+        else -> MiuixTheme.colorScheme.onSurface
+    }
     val onCardSummary =
         if (wallpaperConfigured) onCard.copy(alpha = 0.78f)
         else MiuixTheme.colorScheme.onSurfaceVariantSummary
@@ -470,7 +476,7 @@ fun EventDetailPage(
     // Elements directly on the background (back arrow, button labels) share
     // the same color in wallpaper mode; solid mode keeps the summary tone.
     val bgTextColor =
-        if (wallpaperConfigured) onCard
+        if (wallpaperConfigured) overlayTextColor
         else MiuixTheme.colorScheme.onSurfaceVariantSummary
 
     // Unified chrome color: the per-event font color (auto/white/dark/custom)
@@ -478,6 +484,9 @@ fun EventDetailPage(
     // texts, so the whole page follows one chosen color.
     val fontColorCustom = effFontSettings.hasExplicitTextColor
     val actionColor = effFontSettings.resolvedTextColor(bgTextColor)
+    val actionIconColor = effFontSettings.resolvedTextColor(
+        if (classicGlass) onCard else bgTextColor,
+    )
 
     // Read final window pixels instead of wrapping the live backdrop tree in
     // another recording layer. Export must never alter the glass render path.
@@ -519,14 +528,15 @@ fun EventDetailPage(
         scope.launch {
             var bitmap: Bitmap? = null
             try {
-                check(android.os.Build.VERSION.SDK_INT >= 26) { "分享图片需要 Android 8.0 或更高版本" }
                 val window = checkNotNull(activity?.window) { "无法读取当前窗口" }
                 hideShareChrome = true
                 // Wait for the chrome-free frame to be committed, not merely
                 // composed, before PixelCopy reads the window's render buffer.
-                view.awaitCommittedFrame()
                 val snapshot = try {
-                    copyWindowBitmap(window, bounds)
+                    kotlinx.coroutines.withTimeout(5_000) {
+                        view.awaitCommittedFrame()
+                        copyWindowBitmap(window, bounds)
+                    }
                 } finally {
                     hideShareChrome = false
                 }
@@ -909,6 +919,7 @@ fun EventDetailPage(
                         icon = MiuixIcons.Share,
                         label = "分享",
                         onCardText = onBackgroundText,
+                        iconColor = actionIconColor,
                         glassBackdrop = cardBackdrop,
                         glassBlend = glassBlend,
                         blurRadius = effCardBlur * 0.6f,
@@ -921,6 +932,7 @@ fun EventDetailPage(
                         icon = MiuixIcons.Background,
                         label = "自定义背景",
                         onCardText = onBackgroundText,
+                        iconColor = actionIconColor,
                         glassBackdrop = cardBackdrop,
                         glassBlend = glassBlend,
                         blurRadius = effCardBlur * 0.6f,
@@ -933,6 +945,7 @@ fun EventDetailPage(
                         icon = MiuixIcons.Rename,
                         label = "字体设置",
                         onCardText = onBackgroundText,
+                        iconColor = actionIconColor,
                         glassBackdrop = cardBackdrop,
                         glassBlend = glassBlend,
                         blurRadius = effCardBlur * 0.6f,
@@ -1496,6 +1509,7 @@ private fun ActionButton(
     icon: ImageVector,
     label: String,
     onCardText: Color,
+    iconColor: Color,
     glassBackdrop: LayerBackdrop?,
     glassBlend: List<BlendColorEntry>,
     blurRadius: Float,
@@ -1547,7 +1561,7 @@ private fun ActionButton(
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                tint = if (glassBackdrop != null || liquidBackdrop != null) onCardText
+                tint = if (glassBackdrop != null || liquidBackdrop != null) iconColor
                 else fallbackContent,
             )
         }

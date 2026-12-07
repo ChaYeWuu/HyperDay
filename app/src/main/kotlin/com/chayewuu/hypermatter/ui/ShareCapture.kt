@@ -10,7 +10,6 @@ import android.os.Looper
 import android.view.PixelCopy
 import android.view.View
 import android.view.Window
-import androidx.annotation.RequiresApi
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.geometry.Rect
 import androidx.core.view.ViewCompat
@@ -57,7 +56,6 @@ internal suspend fun View.awaitCommittedFrame() {
     }
 }
 
-@RequiresApi(26)
 internal suspend fun copyWindowBitmap(window: Window, bounds: Rect): Bitmap {
     val decor = window.decorView
     val insets = ViewCompat.getRootWindowInsets(decor)
@@ -71,6 +69,15 @@ internal suspend fun copyWindowBitmap(window: Window, bounds: Rect): Bitmap {
         minOf(ceil(bounds.bottom).toInt(), decor.height - (insets?.bottom ?: 0)),
     )
     check(rect.width() > 0 && rect.height() > 0) { "当前窗口尺寸不可用" }
+    if (Build.VERSION.SDK_INT < 26) {
+        // API 24-25 cannot use Window PixelCopy, but also do not support the
+        // RenderEffect glass paths. View.draw is sufficient for that fallback.
+        val bitmap = Bitmap.createBitmap(rect.width(), rect.height(), Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(bitmap)
+        canvas.translate(-rect.left.toFloat(), -rect.top.toFloat())
+        decor.draw(canvas)
+        return bitmap
+    }
     return suspendCancellableCoroutine { continuation ->
         val bitmap = Bitmap.createBitmap(rect.width(), rect.height(), Bitmap.Config.ARGB_8888)
         try {
