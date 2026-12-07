@@ -10,12 +10,41 @@
 
     <!-- App widgets -->
     <string name="widget_card_label">倒数日 · 卡片</string>
-    <string name="widget_card_desc">显示一个倒数日和剩余天数，可在设置中绑定事件，点击查看详情</string>
+    <string name="widget_card_desc">显示一个倒数日和剩余天数，可单独选择事件，点击查看详情</string>
     <string name="widget_list_label">倒数日 · 列表</string>
-    <string name="widget_list_desc">显示最近的 4 个倒数日（含已过去），点击直达详情</string>
+    <string name="widget_list_desc">显示最近的倒数日（含已过去），点击直达详情</string>
     <string name="widget_minimal_label">倒数日 · 极简</string>
-    <string name="widget_minimal_desc">极简天数显示，一目了然</string>
+    <string name="widget_minimal_desc">极简天数显示，可单独选择事件</string>
     <string name="widget_empty_title">还没有倒数日</string>
+    <string name="widget_empty_hint">点击打开 HyperDay 添加</string>
+    <string name="widget_days_after">天后</string>
+    <string name="widget_days_before">天前</string>
+    <string name="widget_today">今天</string>
+
+    <!-- Widget configuration -->
+    <string name="widget_config_title">配置小部件</string>
+    <string name="widget_config_cancel">取消</string>
+    <string name="widget_config_confirm">完成</string>
+    <string name="widget_config_event_section">选择事件</string>
+    <string name="widget_config_auto">自动</string>
+    <string name="widget_config_auto_summary">跟随最近的倒数日</string>
+    <string name="widget_config_hint_card">选择这个卡片小部件要显示的倒数日；自动模式会显示最近的倒数日。</string>
+    <string name="widget_config_hint_minimal">选择这个极简小部件要显示的倒数日；自动模式会显示最近的倒数日。</string>
+    <string name="widget_config_no_events">还没有倒数日，先去首页添加一个吧</string>
+    <string name="widget_config_selected">已选择</string>
+
+    <!-- Widget binding page -->
+    <string name="widget_page_installed">已添加的小部件</string>
+    <string name="widget_page_no_installed">还没有添加小部件，长按桌面空白处添加</string>
+    <string name="widget_page_card_instance">卡片 #%1$d</string>
+    <string name="widget_page_minimal_instance">极简 #%1$d</string>
+    <string name="widget_page_bound_auto">自动（最近的倒数日）</string>
+    <string name="widget_page_bound_event">当前：%1$s</string>
+    <string name="widget_page_configure">配置</string>
+    <string name="widget_page_installed_hint">每个小部件单独保存绑定；点击「配置」可随时更换事件或切回自动。</string>
+    <string name="widget_page_legacy_title">旧版默认绑定（兼容）</string>
+    <string name="widget_page_legacy_summary">仅影响尚未单独配置的旧卡片小部件；重新配置过的小部件（包括自动模式）不再跟随此默认值。</string>
+
     <string name="widget_deer_status_label">🦌🦌记录器 · 状态</string>
     <string name="widget_deer_status_desc">显示已戒天数、最长纪录与今日状态，点击进入记录器</string>
     <string name="widget_deer_calendar_label">🦌🦌记录器 · 本月</string>

@@ -44,6 +44,28 @@
             </intent-filter>
         </activity>
 
+        <!-- Widget configuration (add + reconfigure). Two entry points share
+             one implementation: the launcher supplies only the appWidgetId,
+             so on first add the provider cannot be inferred yet. -->
+        <activity
+            android:name=".widget.CardWidgetConfigActivity"
+            android:exported="true"
+            android:label="@string/widget_config_title"
+            android:theme="@style/Theme.HyperMatter">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+        <activity
+            android:name=".widget.MinimalWidgetConfigActivity"
+            android:exported="true"
+            android:label="@string/widget_config_title"
+            android:theme="@style/Theme.HyperMatter">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
         <!-- Home-screen widgets (Miuix-style RemoteViews cards) -->
         <receiver
             android:name=".widget.CardWidget"

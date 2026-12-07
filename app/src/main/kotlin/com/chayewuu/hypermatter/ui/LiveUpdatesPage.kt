@@ -6,6 +6,7 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -42,8 +43,6 @@ import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.layerBackdrop
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -111,7 +110,7 @@ fun LiveUpdatesPage(onBack: () -> Unit) {
                     navigationIcon = {
                         IconButton(onClick = onBack) {
                             Icon(
-                                imageVector = MiuixIcons.Back,
+                                imageVector = AppIcons.Back,
                                 contentDescription = "返回",
                                 tint = MiuixTheme.colorScheme.onBackground,
                             )
@@ -188,8 +187,11 @@ fun LiveUpdatesPage(onBack: () -> Unit) {
 
                 // Standalone 实时动态 entry (mirrors NexioSchedule): shown when
                 // Live Updates is wanted but the system grant is still missing.
-                if (enabled && liveUpdatesEnabled && Build.VERSION.SDK_INT >= 36 && !promoted) {
-                    item {
+                item(key = "live_update_permission") {
+                    AnimatedVisibility(
+                        visible = enabled && liveUpdatesEnabled && Build.VERSION.SDK_INT >= 36 && !promoted,
+                    ) {
+                        Column {
                         Spacer(Modifier.height(12.dp))
                         LiquidGlassCard(
                             modifier = Modifier
@@ -219,6 +221,7 @@ fun LiveUpdatesPage(onBack: () -> Unit) {
                                     modifier = Modifier.fillMaxWidth(),
                                 )
                             }
+                        }
                         }
                     }
                 }

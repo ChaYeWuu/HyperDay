@@ -24,12 +24,42 @@ class SettingsStore(context: Context) {
         colorMode.value = mode
     }
 
-    /** 0 = Classic, 1 = Liquid Glass (placeholder — visual effect not wired yet) */
+    /** 0 = Classic, 1 = Liquid Glass for content cards (navigation is independent). */
     val appStyle = MutableStateFlow(prefs.getInt(KEY_APP_STYLE, 0))
 
     fun setAppStyle(style: Int) {
         prefs.edit().putInt(KEY_APP_STYLE, style).apply()
         appStyle.value = style
+    }
+
+    /** Layout and material are orthogonal; legacy app style supplies defaults only. */
+    private val legacyGlassNavigation = appStyle.value == STYLE_LIQUID_GLASS
+    val floatingBottomBar = MutableStateFlow(
+        prefs.getBoolean(KEY_FLOATING_BOTTOM_BAR, legacyGlassNavigation),
+    )
+    val glassBottomBar = MutableStateFlow(
+        prefs.getBoolean(KEY_GLASS_BOTTOM_BAR, legacyGlassNavigation),
+    )
+
+    init {
+        // Snapshot migration once: changing the card style must not silently
+        // change either navigation choice on the next process launch.
+        val editor = prefs.edit()
+        if (!prefs.contains(KEY_FLOATING_BOTTOM_BAR))
+            editor.putBoolean(KEY_FLOATING_BOTTOM_BAR, floatingBottomBar.value)
+        if (!prefs.contains(KEY_GLASS_BOTTOM_BAR))
+            editor.putBoolean(KEY_GLASS_BOTTOM_BAR, glassBottomBar.value)
+        editor.apply()
+    }
+
+    fun setFloatingBottomBar(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_FLOATING_BOTTOM_BAR, enabled).apply()
+        floatingBottomBar.value = enabled
+    }
+
+    fun setGlassBottomBar(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_GLASS_BOTTOM_BAR, enabled).apply()
+        glassBottomBar.value = enabled
     }
 
     /** Monet dynamic color (placeholder — not wired yet) */
@@ -78,6 +108,8 @@ class SettingsStore(context: Context) {
     companion object {
         private const val KEY_COLOR_MODE = "color_mode"
         private const val KEY_APP_STYLE = "app_style"
+        private const val KEY_FLOATING_BOTTOM_BAR = "floating_bottom_bar"
+        private const val KEY_GLASS_BOTTOM_BAR = "glass_bottom_bar"
         private const val KEY_MONET_COLOR = "monet_color"
         private const val KEY_MONET_PALETTE_STYLE = "monet_palette_style"
         private const val KEY_MONET_SEED_COLOR = "monet_seed_color"

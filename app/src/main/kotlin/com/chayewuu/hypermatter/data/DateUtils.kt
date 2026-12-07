@@ -3,6 +3,13 @@ package com.chayewuu.hypermatter.data
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
+/** Presentation only; does not change the event's target or recurrence. */
+enum class CountdownUnit {
+    DAYS, WEEKS, MONTHS;
+
+    fun next(): CountdownUnit = entries[(ordinal + 1) % entries.size]
+}
+
 /**
  * Pure date arithmetic for [CountdownEvent].
  * All calculations use [LocalDate] and whole-day precision (no time component).
@@ -109,19 +116,19 @@ object DateUtils {
     }
 
     /**
-     * "距离 20 岁 · 属狗" for birthday events — the age part counts up to the
+     * "属狗 · 距离 20 岁" for birthday events — the age part counts up to the
      * NEXT birthday so it pairs with the day number on the card; on the
-     * birthday itself it reads "20 岁 · 属狗" (that age has just been
+     * birthday itself it reads "属狗 · 20 岁" (that age has just been
      * reached). Null for everything else.
      */
     fun birthdayLine(event: CountdownEvent, today: LocalDate = today()): String? {
         if (!isBirthday(event)) return null
-        val daysLeft = effectiveEpochDay(event) - today.toEpochDay()
+        val daysLeft = effectiveDate(event, today).toEpochDay() - today.toEpochDay()
         val parts = buildList {
+            zodiacOf(event)?.let { add(it) }
             ageOf(event, today)?.let { age ->
                 add(if (daysLeft <= 0L) "$age 岁" else "距离 ${age + 1} 岁")
             }
-            zodiacOf(event)?.let { add(it) }
         }
         return parts.joinToString(" · ").ifBlank { null }
     }
@@ -304,22 +311,32 @@ object DateUtils {
         return kotlin.math.abs(dayDifference(event))
     }
 
-    /**
-     * Year/month/day span between today and the event's effective date,
-     * e.g. "3年2月15天" (leading zero parts omitted, "0天" collapses to
-     * the non-empty parts only). Used by the tap-to-convert day number.
-     */
-    fun periodSpan(event: CountdownEvent): String {
-        val today = today()
-        val target = LocalDate.ofEpochDay(effectiveEpochDay(event))
-        val start = if (target.isBefore(today)) target else today
-        val end = if (target.isBefore(today)) today else target
-        val period = java.time.Period.between(start, end)
-        val parts = mutableListOf<String>()
-        if (period.years > 0) parts.add("${period.years}年")
-        if (period.months > 0) parts.add("${period.months}月")
-        if (period.days > 0 || parts.isEmpty()) parts.add("${period.days}天")
-        return parts.joinToString("")
+    /** Three display units for the same effective target (months are calendar months). */
+    fun countdownValue(
+        event: CountdownEvent,
+        unit: CountdownUnit,
+        now: LocalDate = today(),
+    ): String {
+        val target = effectiveDate(event, now)
+        val start = minOf(now, target)
+        val end = maxOf(now, target)
+        val days = ChronoUnit.DAYS.between(start, end)
+        return when (unit) {
+            CountdownUnit.DAYS -> days.toString()
+            CountdownUnit.WEEKS -> "${days / 7}周${days % 7}天"
+            CountdownUnit.MONTHS -> {
+                val months = ChronoUnit.MONTHS.between(start, end)
+                val remainder = ChronoUnit.DAYS.between(start.plusMonths(months), end)
+                "${months}个月${remainder}天"
+            }
+        }
+    }
+
+    /** Cumulative elapsed time is independent of the next annual occurrence. */
+    fun anniversaryElapsedDays(event: CountdownEvent, now: LocalDate = today()): Long? {
+        if (event.category != CategoryStore.ID_ANNIVERSARY) return null
+        val days = now.toEpochDay() - event.epochDay
+        return days.takeIf { it >= 0L }
     }
 
     /**

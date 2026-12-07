@@ -1,6 +1,8 @@
 package com.chayewuu.hypermatter.ui
 
 import android.view.HapticFeedbackConstants
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,10 +49,6 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.blur.layerBackdrop
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Add
-import top.yukonga.miuix.kmp.icon.extended.Back
-import top.yukonga.miuix.kmp.icon.extended.Delete
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
@@ -77,6 +75,24 @@ fun CategoryPage(onBack: () -> Unit) {
     var showAdd by remember { mutableStateOf(false) }
     var addText by remember { mutableStateOf("") }
     var deleteTarget by remember { mutableStateOf<EventCategory?>(null) }
+    var showRename by remember { mutableStateOf(false) }
+    var showDelete by remember { mutableStateOf(false) }
+    var addComposed by remember { mutableStateOf(false) }
+
+    fun canOpenDialog() = !addComposed && renameTarget == null && deleteTarget == null
+
+    fun requestRename(category: EventCategory) {
+        if (!canOpenDialog()) return
+        renameTarget = category
+        renameText = category.name
+        showRename = true
+    }
+
+    fun requestDelete(category: EventCategory) {
+        if (!canOpenDialog()) return
+        deleteTarget = category
+        showDelete = true
+    }
 
     fun countOf(categoryId: String) = events.count { it.category == categoryId }
 
@@ -91,7 +107,7 @@ fun CategoryPage(onBack: () -> Unit) {
                     navigationIcon = {
                         IconButton(onClick = onBack) {
                             Icon(
-                                imageVector = MiuixIcons.Back,
+                                imageVector = AppIcons.Back,
                                 contentDescription = "返回",
                                 tint = MiuixTheme.colorScheme.onBackground,
                             )
@@ -130,6 +146,7 @@ fun CategoryPage(onBack: () -> Unit) {
                     LiquidGlassCard(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .animateContentSize()
                             .padding(horizontal = 12.dp),
                     ) {
                         categories.filter { it.builtIn }.forEach { category ->
@@ -137,8 +154,7 @@ fun CategoryPage(onBack: () -> Unit) {
                                 name = category.name,
                                 count = countOf(category.id),
                                 onClick = {
-                                    renameTarget = category
-                                    renameText = category.name
+                                    requestRename(category)
                                 },
                             )
                         }
@@ -151,10 +167,11 @@ fun CategoryPage(onBack: () -> Unit) {
                     LiquidGlassCard(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .animateContentSize()
                             .padding(horizontal = 12.dp),
                     ) {
                         val customs = categories.filterNot { it.builtIn }
-                        if (customs.isEmpty()) {
+                        AnimatedVisibility(visible = customs.isEmpty()) {
                             Text(
                                 text = "还没有自定义分类，点击下方添加",
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -169,10 +186,9 @@ fun CategoryPage(onBack: () -> Unit) {
                                 name = category.name,
                                 count = countOf(category.id),
                                 onClick = {
-                                    renameTarget = category
-                                    renameText = category.name
+                                    requestRename(category)
                                 },
-                                onDelete = { deleteTarget = category },
+                                onDelete = { requestDelete(category) },
                             )
                         }
                         // Add row
@@ -181,14 +197,17 @@ fun CategoryPage(onBack: () -> Unit) {
                                 .fillMaxWidth()
                                 .clickable {
                                     view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                                    addText = ""
-                                    showAdd = true
+                                    if (canOpenDialog()) {
+                                        addText = ""
+                                        addComposed = true
+                                        showAdd = true
+                                    }
                                 }
                                 .padding(horizontal = 16.dp, vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Icon(
-                                imageVector = MiuixIcons.Add,
+                                imageVector = AppIcons.Add,
                                 contentDescription = null,
                                 tint = MiuixTheme.colorScheme.primary,
                                 modifier = Modifier.size(20.dp),
@@ -225,11 +244,17 @@ fun CategoryPage(onBack: () -> Unit) {
         // with renderInRootScaffold = false.)
 
         // Add dialog
-        if (showAdd) {
+        if (addComposed) {
             OverlayDialog(
                 title = "添加分类",
-                show = true,
+                show = showAdd,
                 onDismissRequest = { showAdd = false },
+                onDismissFinished = {
+                    if (!showAdd) {
+                        addComposed = false
+                        addText = ""
+                    }
+                },
                 renderInRootScaffold = false,
             ) {
                 Column {
@@ -252,7 +277,7 @@ fun CategoryPage(onBack: () -> Unit) {
                         TextButton(
                             text = "添加",
                             onClick = {
-                                if (addText.isNotBlank()) {
+                                if (showAdd && addText.isNotBlank()) {
                                     categoryStore.add(addText)
                                     runCatching { ReminderScheduler.reschedule(context) }
                                 }
@@ -269,8 +294,14 @@ fun CategoryPage(onBack: () -> Unit) {
         renameTarget?.let { target ->
             OverlayDialog(
                 title = "重命名分类",
-                show = true,
-                onDismissRequest = { renameTarget = null },
+                show = showRename,
+                onDismissRequest = { showRename = false },
+                onDismissFinished = {
+                    if (!showRename) {
+                        renameTarget = null
+                        renameText = ""
+                    }
+                },
                 renderInRootScaffold = false,
             ) {
                 Column {
@@ -287,17 +318,17 @@ fun CategoryPage(onBack: () -> Unit) {
                     ) {
                         TextButton(
                             text = "取消",
-                            onClick = { renameTarget = null },
+                            onClick = { showRename = false },
                             modifier = Modifier.weight(1f),
                         )
                         TextButton(
                             text = "保存",
                             onClick = {
-                                if (renameText.isNotBlank()) {
+                                if (showRename && renameText.isNotBlank()) {
                                     categoryStore.rename(target.id, renameText)
                                     runCatching { ReminderScheduler.reschedule(context) }
                                 }
-                                renameTarget = null
+                                showRename = false
                             },
                             modifier = Modifier.weight(1f),
                         )
@@ -311,8 +342,9 @@ fun CategoryPage(onBack: () -> Unit) {
             OverlayDialog(
                 title = "删除分类",
                 summary = "确定要删除「${target.name}」吗？其中的倒数日会保留，只是变为未分类。",
-                show = true,
-                onDismissRequest = { deleteTarget = null },
+                show = showDelete,
+                onDismissRequest = { showDelete = false },
+                onDismissFinished = { if (!showDelete) deleteTarget = null },
                 renderInRootScaffold = false,
             ) {
                 Row(
@@ -321,15 +353,17 @@ fun CategoryPage(onBack: () -> Unit) {
                 ) {
                     TextButton(
                         text = "取消",
-                        onClick = { deleteTarget = null },
+                        onClick = { showDelete = false },
                         modifier = Modifier.weight(1f),
                     )
                     TextButton(
                         text = "删除",
                         onClick = {
-                            categoryStore.delete(target.id)
-                            runCatching { ReminderScheduler.reschedule(context) }
-                            deleteTarget = null
+                            if (showDelete) {
+                                categoryStore.delete(target.id)
+                                runCatching { ReminderScheduler.reschedule(context) }
+                            }
+                            showDelete = false
                         },
                         colors = ButtonDefaults.textButtonColorsPrimary(),
                         modifier = Modifier.weight(1f),
@@ -369,7 +403,7 @@ private fun CategoryRow(
         if (onDelete != null) {
             Spacer(Modifier.width(12.dp))
             Icon(
-                imageVector = MiuixIcons.Delete,
+                imageVector = AppIcons.Delete,
                 contentDescription = "删除分类",
                 tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 modifier = Modifier

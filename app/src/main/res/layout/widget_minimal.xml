@@ -3,10 +3,8 @@
        top row = tag pill (left) + today's date (right);
        bottom row = event title + big day number on the same baseline,
        vertically centered with each other.
-       Width fills the whole cell. The box carries a 7dp top margin
-       that mirrors the card widget's top anchor (its box sits 7dp
-       below the cell top), so when both share the same grid row their
-       top edges line up exactly. -->
+       Width fills the whole cell. The box keeps a small 7dp inset from
+       the cell top for breathing room. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"

@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -53,8 +54,6 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.layerBackdrop
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
@@ -151,7 +150,7 @@ fun CalendarSyncPage(onBack: () -> Unit, onOpenImport: () -> Unit) {
                     navigationIcon = {
                         IconButton(onClick = onBack) {
                             Icon(
-                                imageVector = MiuixIcons.Back,
+                                imageVector = AppIcons.Back,
                                 contentDescription = "返回",
                                 tint = MiuixTheme.colorScheme.onBackground,
                             )
@@ -261,45 +260,47 @@ fun CalendarSyncPage(onBack: () -> Unit, onOpenImport: () -> Unit) {
                         }
                     }
 
-                    if (events.isNotEmpty()) {
-                        item {
-                            Spacer(Modifier.height(12.dp))
-                            SmallTitle(text = "选择倒数日")
-                            LiquidGlassCard(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp),
-                            ) {
-                                val allState = when {
-                                    effective.isEmpty() -> ToggleableState.Off
-                                    effective.size == events.size -> ToggleableState.On
-                                    else -> ToggleableState.Indeterminate
-                                }
-                                CheckRow(
-                                    title = "全选",
-                                    summary = "${effective.size}/${events.size} 个倒数日",
-                                    state = allState,
-                                    onToggle = { on ->
-                                        selectedIds = if (on) events.map { it.id }.toSet()
-                                        else emptySet()
-                                        CalendarSyncManager.setSelectedIds(context, selectedIds ?: emptySet())
-                                    },
-                                )
-                                val sorted = events.sortedBy { DateUtils.effectiveEpochDay(it) }
-                                sorted.forEach { event ->
+                    item(key = "eventSelection") {
+                        AnimatedVisibility(visible = events.isNotEmpty()) {
+                            Column {
+                                Spacer(Modifier.height(12.dp))
+                                SmallTitle(text = "选择倒数日")
+                                LiquidGlassCard(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp),
+                                ) {
+                                    val allState = when {
+                                        effective.isEmpty() -> ToggleableState.Off
+                                        effective.size == events.size -> ToggleableState.On
+                                        else -> ToggleableState.Indeterminate
+                                    }
                                     CheckRow(
-                                        title = event.title,
-                                        summary = DateUtils.formatDate(
-                                            DateUtils.effectiveEpochDay(event),
-                                        ),
-                                        checked = event.id in effective,
+                                        title = "全选",
+                                        summary = "${effective.size}/${events.size} 个倒数日",
+                                        state = allState,
                                         onToggle = { on ->
-                                            val next = if (on) effective + event.id
-                                            else effective - event.id
-                                            selectedIds = next
-                                            CalendarSyncManager.setSelectedIds(context, next)
+                                            selectedIds = if (on) events.map { it.id }.toSet()
+                                            else emptySet()
+                                            CalendarSyncManager.setSelectedIds(context, selectedIds ?: emptySet())
                                         },
                                     )
+                                    val sorted = events.sortedBy { DateUtils.effectiveEpochDay(it) }
+                                    sorted.forEach { event ->
+                                        CheckRow(
+                                            title = event.title,
+                                            summary = DateUtils.formatDate(
+                                                DateUtils.effectiveEpochDay(event),
+                                            ),
+                                            checked = event.id in effective,
+                                            onToggle = { on ->
+                                                val next = if (on) effective + event.id
+                                                else effective - event.id
+                                                selectedIds = next
+                                                CalendarSyncManager.setSelectedIds(context, next)
+                                            },
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -332,11 +333,10 @@ fun CalendarSyncPage(onBack: () -> Unit, onOpenImport: () -> Unit) {
             // renderInRootScaffold = false: this page is a pushed route
             // covering the main-tabs scaffold, so a dialog rendered into
             // the root scaffold would be invisible behind this page.
-            if (showSyncDialog) {
                 OverlayDialog(
                     title = "立即同步",
                     summary = "将把已选的 ${effective.size} 个倒数日写入系统日历，并覆盖之前同步的旧事件。确定继续吗？",
-                    show = true,
+                    show = showSyncDialog,
                     onDismissRequest = { showSyncDialog = false },
                     renderInRootScaffold = false,
                 ) {
@@ -352,15 +352,16 @@ fun CalendarSyncPage(onBack: () -> Unit, onOpenImport: () -> Unit) {
                         TextButton(
                             text = "同步",
                             onClick = {
-                                showSyncDialog = false
-                                syncOrAskPermission()
+                                if (showSyncDialog) {
+                                    showSyncDialog = false
+                                    syncOrAskPermission()
+                                }
                             },
                             colors = ButtonDefaults.textButtonColorsPrimary(),
                             modifier = Modifier.weight(1f),
                         )
                     }
                 }
-            }
 
             OverlayDialog(
                 title = "移除日历同步",

@@ -1,6 +1,14 @@
 package com.chayewuu.hypermatter.ui
 
 import android.widget.Toast
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -57,10 +65,6 @@ import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.layerBackdrop
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
-import top.yukonga.miuix.kmp.icon.extended.ChevronBackward
-import top.yukonga.miuix.kmp.icon.extended.ChevronForward
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -116,7 +120,7 @@ fun DeerTrackerPage(onBack: () -> Unit) {
                     navigationIcon = {
                         IconButton(onClick = onBack) {
                             Icon(
-                                imageVector = MiuixIcons.Back,
+                                imageVector = AppIcons.Back,
                                 contentDescription = "返回",
                                 tint = MiuixTheme.colorScheme.onBackground,
                             )
@@ -212,7 +216,7 @@ fun DeerTrackerPage(onBack: () -> Unit) {
                                         },
                                     ) {
                                         Icon(
-                                            imageVector = MiuixIcons.ChevronBackward,
+                                            imageVector = AppIcons.ChevronBackward,
                                             contentDescription = "上个月",
                                             tint = MiuixTheme.colorScheme.onSurface,
                                         )
@@ -232,7 +236,7 @@ fun DeerTrackerPage(onBack: () -> Unit) {
                                         },
                                     ) {
                                         Icon(
-                                            imageVector = MiuixIcons.ChevronForward,
+                                            imageVector = AppIcons.ChevronForward,
                                             contentDescription = "下个月",
                                             tint = MiuixTheme.colorScheme.onSurface,
                                         )
@@ -258,7 +262,17 @@ fun DeerTrackerPage(onBack: () -> Unit) {
 
                                 // Day grid: leading blanks (Monday-first
                                 // offset) + month days, fixed 7 columns.
-                                val cells = monthCells(shownMonth)
+                                AnimatedContent(
+                                    targetState = shownMonth,
+                                    transitionSpec = {
+                                        val direction = if (targetState > initialState) 1 else -1
+                                        (slideInHorizontally(tween(240)) { it / 5 * direction } + fadeIn(tween(180)))
+                                            .togetherWith(slideOutHorizontally(tween(240)) { -it / 5 * direction } + fadeOut(tween(180)))
+                                    },
+                                    label = "calendarMonth",
+                                ) { month ->
+                                Column {
+                                val cells = remember(month) { monthCells(month) }
                                 val rows = ceil(cells.size / 7f).toInt()
                                 repeat(rows) { row ->
                                     Row(modifier = Modifier.fillMaxWidth()) {
@@ -280,6 +294,9 @@ fun DeerTrackerPage(onBack: () -> Unit) {
                                             )
                                         }
                                     }
+                                }
+
+                                }
                                 }
 
                                 // Legend.
@@ -425,16 +442,19 @@ private fun DayCell(
     }
     val isFuture = day.isAfter(today)
     val isToday = day == today
-    val textColor = when {
-        isFuture -> MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.4f)
-        status == DeerTrackerStore.STATUS_HIT -> MiuixTheme.colorScheme.onPrimary
-        else -> MiuixTheme.colorScheme.onSurface
-    }
+    val textColor by animateColorAsState(
+        when {
+            isFuture -> MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.4f)
+            status == DeerTrackerStore.STATUS_HIT -> MiuixTheme.colorScheme.onPrimary
+            else -> MiuixTheme.colorScheme.onSurface
+        },
+        label = "dayText",
+    )
     // Unrecorded (and legacy KEPT) days render as plain "没打".
-    val cellColor = when (status) {
-        DeerTrackerStore.STATUS_HIT -> MiuixTheme.colorScheme.primary
-        else -> Color.Transparent
-    }
+    val cellColor by animateColorAsState(
+        if (status == DeerTrackerStore.STATUS_HIT) MiuixTheme.colorScheme.primary else Color.Transparent,
+        label = "dayFill",
+    )
     Box(
         modifier = modifier
             .padding(3.dp)

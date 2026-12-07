@@ -56,11 +56,9 @@ import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.blur.textureBlur
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.shader.isRuntimeShaderSupported
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
@@ -131,10 +129,7 @@ fun AboutPage(
     // capture the shader background layer so cards can textureBlur it.
     val cardBackdrop: LayerBackdrop? = if (isRuntimeShaderSupported()) {
         val surfaceColor = MiuixTheme.colorScheme.surface
-        rememberLayerBackdrop {
-            drawRect(surfaceColor)
-            drawContent()
-        }
+        rememberLayerBackdrop(backgroundColor = surfaceColor)
     } else {
         null
     }
@@ -164,7 +159,7 @@ fun AboutPage(
                     navigationIcon = {
                         IconButton(onClick = onBack) {
                             Icon(
-                                imageVector = MiuixIcons.Back,
+                                imageVector = AppIcons.Back,
                                 contentDescription = "返回",
                                 tint = MiuixTheme.colorScheme.onSurface,
                             )
@@ -310,7 +305,7 @@ fun AboutPage(
                                 .fillMaxWidth()
                                 .padding(16.dp),
                         ) {
-                            InfoLine("UI 框架", "Miuix (v0.9.4-rc01)")
+                            InfoLine("UI 框架", "Miuix (v0.9.5-rc05)")
                             Spacer(Modifier.height(8.dp))
                             InfoLine("液态玻璃", "backdrop 2.0.1 (Kyant0)")
                             Spacer(Modifier.height(8.dp))
@@ -318,9 +313,9 @@ fun AboutPage(
                             Spacer(Modifier.height(8.dp))
                             InfoLine("超级岛支持", "Shizuku (v13.1.5)")
                             Spacer(Modifier.height(8.dp))
-                            InfoLine("开发语言", "Kotlin 2.4.0")
+                            InfoLine("开发语言", "Kotlin 2.5.0")
                             Spacer(Modifier.height(8.dp))
-                            InfoLine("构建工具", "Gradle 9.4.1 + AGP 9.2.1")
+                            InfoLine("构建工具", "Gradle 9.9.3 + AGP 9.5.3")
                             Spacer(Modifier.height(8.dp))
                             InfoLine("设计语言", "HyperOS Design")
                         }

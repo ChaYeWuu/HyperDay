@@ -1,51 +1,34 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Card widget (2x2, resizable). One event — user-picked via
-     Settings > 小部件 (WidgetPrefs), falls back to the nearest event.
-     Top-left tag pill shows 距离 (upcoming/recurring) or 过去 (past);
-     day number is vertically centered, 42sp.
-     The box fills whatever drawable area the host actually gives it
-     (match_parent — never computed from the reported options, which do
-     not match the real bounds), anchored 7dp below the cell top. -->
+<!-- Card widget (2x2). One event, bound per appWidgetId by the config
+     activity (falling back to the legacy global default for old unbound
+     instances, then auto). No 距离 tag: the big number's unit says
+     天后 / 天前, or the number is replaced by 今天.
+     Content is centered in the host's drawable area with symmetric 16dp
+     padding. The launcher owns the cell extents; a 2x2 target cell is
+     square on the usual grid, but this layout does not pretend to force a
+     square when the host reports/resizes a different rectangle. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:gravity="center_horizontal"
     android:orientation="vertical">
 
     <LinearLayout
         android:id="@+id/widget_card_box"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:layout_marginTop="7dp"
         android:background="@drawable/widget_bg"
+        android:gravity="center"
         android:orientation="vertical"
-        android:paddingStart="14dp"
-        android:paddingTop="12dp"
-        android:paddingEnd="18dp"
-        android:paddingBottom="10dp">
-
-        <TextView
-            android:id="@+id/widget_tag"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:background="@drawable/widget_tag_bg"
-            android:paddingStart="8dp"
-            android:paddingTop="2dp"
-            android:paddingEnd="8dp"
-            android:paddingBottom="3dp"
-            android:text="距离"
-            android:textColor="@color/widget_text_secondary"
-            android:textSize="11sp" />
+        android:padding="16dp">
 
         <TextView
             android:id="@+id/widget_title"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginStart="4dp"
-            android:layout_marginTop="6dp"
             android:ellipsize="end"
             android:fontFamily="sans-serif-medium"
+            android:gravity="center"
             android:letterSpacing="0.01"
             android:maxLines="1"
             android:text="@string/widget_empty_title"
@@ -56,28 +39,18 @@
             android:id="@+id/widget_date"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginStart="4dp"
-            android:layout_marginTop="2dp"
+            android:layout_marginTop="4dp"
             android:ellipsize="end"
+            android:gravity="center"
             android:maxLines="1"
             android:text=""
             android:textColor="@color/widget_text_secondary"
             android:textSize="12sp" />
 
-        <!-- RemoteViews only whitelists specific view classes: Space is not
-             allowed and makes the host fail to inflate ("Problem loading
-             widget"). An empty weighted TextView is the standard spacer.
-             Two equal spacers vertically center the day number block. -->
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1"
-            android:text="" />
-
         <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_gravity="center_horizontal"
+            android:layout_marginTop="14dp"
             android:gravity="bottom"
             android:orientation="horizontal">
 
@@ -98,15 +71,9 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="6dp"
                 android:layout_marginBottom="6dp"
-                android:text="天"
+                android:text=""
                 android:textColor="@color/widget_text_secondary"
                 android:textSize="14sp" />
         </LinearLayout>
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1"
-            android:text="" />
     </LinearLayout>
 </LinearLayout>
