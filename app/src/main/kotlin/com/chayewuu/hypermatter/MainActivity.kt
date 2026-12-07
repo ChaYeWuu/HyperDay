@@ -11,6 +11,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,7 +26,10 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -34,6 +38,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.chayewuu.hypermatter.data.CalendarSyncManager
@@ -79,7 +84,10 @@ import com.chayewuu.hypermatter.ui.theme.LocalSettingsStore
 import com.chayewuu.hypermatter.ui.theme.MiuixAppTheme
 import com.kyant.backdrop.backdrops.layerBackdrop as liquidLayerBackdrop
 import com.kyant.backdrop.isRenderEffectSupported
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.TextButton
@@ -91,6 +99,8 @@ import top.yukonga.miuix.kmp.basic.NavigationBarItem
 import top.yukonga.miuix.kmp.basic.NavigationItem
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
+import top.yukonga.miuix.kmp.basic.TopAppBar
+import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Add
 import top.yukonga.miuix.kmp.icon.extended.GridView
@@ -431,6 +441,53 @@ private fun MainTabs(
 ) {
     val pagerState = rememberPagerState { 3 }
     val scope = rememberCoroutineScope()
+    // One intent owner for ordinary and liquid navigation. Invalidate the old
+    // token BEFORE cancellation: its finally must never unlock a newer click.
+    var selectedIndex by remember { mutableIntStateOf(pagerState.currentPage) }
+    var isNavigating by remember { mutableStateOf(false) }
+    var navigationToken by remember { mutableLongStateOf(0L) }
+    var navigationJob by remember { mutableStateOf<Job?>(null) }
+    fun selectPage(index: Int) {
+        if (index !in 0 until pagerState.pageCount ||
+            (index == selectedIndex && (isNavigating || pagerState.currentPage == index))
+        ) return
+        val token = ++navigationToken
+        navigationJob?.cancel()
+        selectedIndex = index
+        isNavigating = true
+        navigationJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                // Three peer destinations switch directly; finger swipes stay native.
+                pagerState.scrollToPage(index)
+            } finally {
+                if (navigationToken == token) {
+                    isNavigating = false
+                    selectedIndex = pagerState.currentPage
+                }
+            }
+        }
+    }
+    val isPagerDragged by pagerState.interactionSource.collectIsDraggedAsState()
+    LaunchedEffect(isPagerDragged) {
+        if (isPagerDragged) {
+            ++navigationToken
+            navigationJob?.cancel()
+            isNavigating = false
+            selectedIndex = pagerState.currentPage
+        }
+    }
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.currentPage to isNavigating }.collectLatest { (page, locked) ->
+            if (!locked) selectedIndex = page
+        }
+    }
+    val settingsScrollBehavior = MiuixScrollBehavior(canScroll = { pagerState.currentPage == 2 })
+    val windowSize = LocalWindowInfo.current.containerSize
+    val density = LocalDensity.current.density
+    val widthDp = windowSize.width / density
+    val heightDp = windowSize.height / density
+    val isWideWindow = widthDp >= 840f ||
+        (widthDp >= 600f && heightDp > 0f && heightDp / widthDp < 1.2f)
     val viewModel = LocalEventViewModel.current
     val view = LocalView.current
 
@@ -457,9 +514,8 @@ private fun MainTabs(
     val titles = listOf("HyperDay", "小工具", "设置")
 
     // Page canvas: `surface` (light: #F7F7F7 gray canvas + white cards;
-    // dark: black canvas + #242424 cards). The top bar uses the official
-    // progressive (gradient) blur: content scrolls under it and gets
-    // frosted. On API < 33 it falls back to a solid surface-colored bar.
+    // dark: black canvas + #242424 cards). The shared ordinary top-bar
+    // material samples scrolling content, with a solid surface fallback.
     val backdrop = rememberBlurBackdrop()
     // Liquid-glass: the cards/FAB sample the flat canvas (recorded by a
     // sibling recorder — glass surfaces must never sit inside the subtree
@@ -472,12 +528,8 @@ private fun MainTabs(
     val navBarContent: @Composable RowScope.() -> Unit = {
         navItems.forEachIndexed { index, item ->
             NavigationBarItem(
-                selected = pagerState.currentPage == index,
-                onClick = {
-                    if (pagerState.currentPage != index) {
-                        scope.launch { pagerState.animateScrollToPage(index) }
-                    }
-                },
+                selected = selectedIndex == index,
+                onClick = { selectPage(index) },
                 icon = item.icon,
                 label = item.label,
             )
@@ -488,13 +540,20 @@ private fun MainTabs(
         containerColor = MiuixTheme.colorScheme.surface,
         topBar = {
             BlurredBar(backdrop) {
-                SmallTopAppBar(
-                    title = titles[pagerState.currentPage],
-                    color = if (backdrop != null)
-                        Color.Transparent
-                    else
-                        MiuixTheme.colorScheme.surface,
-                )
+                val barColor = if (backdrop != null) Color.Transparent else MiuixTheme.colorScheme.surface
+                if (pagerState.currentPage == 2 && !isWideWindow) {
+                    TopAppBar(
+                        title = titles[2],
+                        color = barColor,
+                        scrollBehavior = settingsScrollBehavior,
+                    )
+                } else {
+                    SmallTopAppBar(
+                        title = titles[pagerState.currentPage],
+                        color = barColor,
+                        scrollBehavior = if (pagerState.currentPage == 2) settingsScrollBehavior else null,
+                    )
+                }
             }
         },
         bottomBar = {
@@ -508,12 +567,8 @@ private fun MainTabs(
                 LiquidGlassTabBar(
                     backdrop = glassNavBackdrop,
                     tabs = navItems,
-                    selected = pagerState.currentPage,
-                    onSelect = { index ->
-                        if (pagerState.currentPage != index) {
-                            scope.launch { pagerState.animateScrollToPage(index) }
-                        }
-                    },
+                    selected = selectedIndex,
+                    onSelect = { selectPage(it) },
                     isDarkTheme = isDarkTheme,
                     action = {
                         GlassNavAction(
@@ -553,6 +608,7 @@ private fun MainTabs(
                 HorizontalPager(
                     state = pagerState,
                     modifier = Modifier.fillMaxSize(),
+                    overscrollEffect = null,
                 ) { page ->
                     when (page) {
                         0 -> HomePage(
@@ -568,6 +624,7 @@ private fun MainTabs(
                         )
                         2 -> SettingsPage(
                             contentPadding = paddingValues,
+                            scrollBehavior = settingsScrollBehavior,
                             onOpenAbout = onOpenAbout,
                             onOpenTheme = onOpenTheme,
                             onOpenWidget = onOpenWidget,
@@ -624,10 +681,11 @@ private fun MainTabs(
 @Composable
 private fun RemoteNoticeHost() {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     var notice by remember {
         mutableStateOf<NoticeFetcher.RemoteNotice?>(null)
     }
+    var showNotice by remember { mutableStateOf(false) }
+    var noticeSession by remember { mutableLongStateOf(0L) }
 
     LaunchedEffect(Unit) {
         // Once per calendar day the fetch actually hits the network; on
@@ -662,17 +720,23 @@ private fun RemoteNoticeHost() {
                 // Small delay so the home page renders first (same rhythm
                 // as the HyperIntervals update dialog).
                 kotlinx.coroutines.delay(600)
+                ++noticeSession
                 notice = candidate
+                showNotice = true
             }
         }
     }
 
     notice?.let { current ->
+        val session = noticeSession
         OverlayDialog(
-            show = true,
+            show = showNotice,
             title = current.title,
             summary = current.content.ifBlank { null },
-            onDismissRequest = { notice = null },
+            onDismissRequest = { showNotice = false },
+            onDismissFinished = {
+                if (!showNotice && noticeSession == session) notice = null
+            },
         ) {
             TextButton(
                 text = "完成",
@@ -681,7 +745,7 @@ private fun RemoteNoticeHost() {
                     .padding(top = 16.dp),
                 onClick = {
                     NoticeFetcher.markSeen(context, current)
-                    notice = null
+                    showNotice = false
                 },
             )
         }

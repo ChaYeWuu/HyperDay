@@ -15,11 +15,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.chayewuu.hypermatter.BuildConfig
@@ -32,6 +34,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.SmallTitle
+import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.ArrowPreference
@@ -45,6 +48,7 @@ import java.time.format.DateTimeFormatter
 @Composable
 fun SettingsPage(
     contentPadding: PaddingValues,
+    scrollBehavior: ScrollBehavior,
     onOpenAbout: () -> Unit,
     onOpenTheme: () -> Unit,
     onOpenWidget: () -> Unit,
@@ -62,6 +66,8 @@ fun SettingsPage(
     var showClearDialog by remember { mutableStateOf(false) }
     // Parsed import waiting for the user's confirmation (null = idle).
     var pendingImport by remember { mutableStateOf<BackupManager.ImportResult?>(null) }
+    var showImportDialog by remember { mutableStateOf(false) }
+    var importSession by remember { mutableLongStateOf(0L) }
     var importing by remember { mutableStateOf(false) }
 
     val modeName = when (colorMode) {
@@ -106,7 +112,9 @@ fun SettingsPage(
                     if (parsed.events.isEmpty()) {
                         Toast.makeText(context, "备份文件中没有可导入的事件", Toast.LENGTH_SHORT).show()
                     } else {
+                        ++importSession
                         pendingImport = parsed
+                        showImportDialog = true
                     }
                 }.onFailure {
                     Toast.makeText(context, "导入失败：${it.message ?: "无法识别的备份文件"}", Toast.LENGTH_SHORT).show()
@@ -120,9 +128,12 @@ fun SettingsPage(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            // Miuix overscroll bounce + boundary haptic
+            // 0.9.4 has no overscroll offset callback. The list alone owns
+            // the bar connection; the pager/host must not attach it again.
+            .scrollEndHaptic()
             .overScrollVertical()
-            .scrollEndHaptic(),
+            .nestedScroll(scrollBehavior.nestedScrollConnection),
+        overscrollEffect = null,
         contentPadding = PaddingValues(
             top = contentPadding.calculateTopPadding(),
             bottom = contentPadding.calculateBottomPadding() + 24.dp,
@@ -250,7 +261,7 @@ fun SettingsPage(
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             TextButton(
                 text = "取消",
@@ -270,27 +281,34 @@ fun SettingsPage(
     }
 
     pendingImport?.let { pending ->
+        // Retain this session's content until the verified 0.9.4 exit callback.
+        val session = importSession
         OverlayDialog(
             title = "导入数据",
             summary = "检测到来自 ${pending.source} 的备份，共 ${pending.events.size} 个事件。" +
                 "导入后与现有事件重复的会被跳过。",
-            show = true,
-            onDismissRequest = { pendingImport = null },
+            show = showImportDialog,
+            onDismissRequest = { showImportDialog = false },
+            onDismissFinished = {
+                if (!showImportDialog && importSession == session) pendingImport = null
+            },
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(20.dp),
             ) {
                 TextButton(
                     text = "取消",
-                    onClick = { pendingImport = null },
+                    onClick = { showImportDialog = false },
                     modifier = Modifier.weight(1f),
                 )
                 TextButton(
                     text = "导入",
+                    enabled = showImportDialog,
                     onClick = {
+                        if (!showImportDialog) return@TextButton
                         val added = viewModel.importEvents(pending.events)
-                        pendingImport = null
+                        showImportDialog = false
                         Toast.makeText(
                             context,
                             if (added > 0) "已导入 $added 个事件" else "没有新事件（全部已存在）",
