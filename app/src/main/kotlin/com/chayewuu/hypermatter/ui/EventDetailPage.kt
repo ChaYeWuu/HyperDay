@@ -1,6 +1,5 @@
 package com.chayewuu.hypermatter.ui
 
-import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -65,7 +64,6 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
@@ -280,7 +278,7 @@ fun EventDetailPage(
     val dayNum = DateUtils.dayNumber(event)
     // Recurring events display their next occurrence + repeat label.
     val effectiveDay = DateUtils.effectiveEpochDay(event)
-    val dateStr = DateUtils.formatDate(effectiveDay)
+    val dateStr = DateUtils.formatEventDate(event, effectiveDay)
     val weekday = DateUtils.weekdayLabel(effectiveDay)
     val repeatLabel = DateUtils.repeatLabel(event)
     val dateLine = if (repeatLabel.isNotBlank()) "$repeatLabel · $dateStr" else "$dateStr $weekday"
@@ -544,7 +542,7 @@ fun EventDetailPage(
                     withContext(Dispatchers.Default) {
                         createShareBitmap(
                             snapshot = snapshot,
-                            signatureColor = onCard.copy(alpha = 0.7f).toArgb(),
+                            signatureColor = bgTextColor.copy(alpha = 0.7f).toArgb(),
                             signatureSizePx = signatureSizePx,
                             signatureBottomPx = signatureBottomPx,
                         )

@@ -107,6 +107,8 @@ class EventStore(context: Context) {
                     epochDay = event.epochDay,
                     note = event.note,
                     repeatType = event.repeatType,
+                    lunarMonth = event.lunarMonth,
+                    lunarDay = event.lunarDay,
                     repeatWeekday = event.repeatWeekday,
                     repeatMonthDay = event.repeatMonthDay,
                     repeatYearMonth = event.repeatYearMonth,

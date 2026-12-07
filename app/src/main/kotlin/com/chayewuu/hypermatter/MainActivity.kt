@@ -26,6 +26,7 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -495,6 +496,14 @@ private fun MainTabs(
     // triggers can open it: the classic in-page FAB and, in liquid-glass
     // mode, the + action docked next to the bottom tab bar.
     var showAddSheet by remember { mutableStateOf(false) }
+    var addSheetComposed by remember { mutableStateOf(false) }
+    var addSheetSession by remember { mutableLongStateOf(0L) }
+    fun openAddSheet() {
+        if (addSheetComposed) return // Keep the closing draft intact until exit completes.
+        ++addSheetSession
+        addSheetComposed = true
+        showAddSheet = true
+    }
 
     // Dark-theme flag for the liquid glass bar tint.
     val settingsStore = LocalSettingsStore.current
@@ -577,7 +586,7 @@ private fun MainTabs(
                             isDarkTheme = isDarkTheme,
                             onClick = {
                                 view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                                showAddSheet = true
+                                openAddSheet()
                             },
                         )
                     },
@@ -614,7 +623,7 @@ private fun MainTabs(
                         0 -> HomePage(
                             contentPadding = paddingValues,
                             onOpenEvent = onOpenEvent,
-                            onAddClick = { showAddSheet = true },
+                            onAddClick = { openAddSheet() },
                             // In glass mode the + lives in the bottom bar.
                             showFab = glassNavBackdrop == null,
                         )
@@ -641,21 +650,29 @@ private fun MainTabs(
             // bottom-bar + action. It must live INSIDE the Scaffold content
             // so the overlay can render into the scaffold's popup host —
             // outside the Scaffold it would simply never appear.
-            if (showAddSheet) {
-                AddEventBottomSheet(
-                    show = showAddSheet,
-                    onDismiss = { showAddSheet = false },
-                    onConfirm = { title, epochDay, note, repeatType, lunarMonth, lunarDay,
-                                  repeatWeekday, repeatMonthDay, repeatYearMonth, timeHour, timeMinute,
-                                  category, birthEpochDay ->
-                        viewModel.addEvent(
-                            title, epochDay, note, repeatType, lunarMonth, lunarDay,
-                            repeatWeekday, repeatMonthDay, repeatYearMonth, timeHour, timeMinute,
-                            category, birthEpochDay,
-                        )
-                        showAddSheet = false
-                    },
-                )
+            if (addSheetComposed) {
+                val session = addSheetSession
+                key(session) {
+                    AddEventBottomSheet(
+                        show = showAddSheet,
+                        onDismiss = { showAddSheet = false },
+                        onDismissFinished = {
+                            if (!showAddSheet && addSheetSession == session) addSheetComposed = false
+                        },
+                        onConfirm = { title, epochDay, note, repeatType, lunarMonth, lunarDay,
+                                      repeatWeekday, repeatMonthDay, repeatYearMonth, timeHour, timeMinute,
+                                      category, birthEpochDay ->
+                            if (showAddSheet) {
+                                viewModel.addEvent(
+                                    title, epochDay, note, repeatType, lunarMonth, lunarDay,
+                                    repeatWeekday, repeatMonthDay, repeatYearMonth, timeHour, timeMinute,
+                                    category, birthEpochDay,
+                                )
+                                showAddSheet = false
+                            }
+                        },
+                    )
+                }
             }
 
             // Startup update check (once per day, silent unless a new

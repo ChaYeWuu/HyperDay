@@ -34,11 +34,20 @@ import kotlinx.serialization.Serializable
  * @param shadowBlur   shadow blur radius in dp (null = 8).
  * @param shadowAlpha  shadow opacity 0..1 (null = 0.45).
  * @param repeatType      0/NULL = one-off; 1 = daily; 2 = weekly;
- *                        3 = monthly; 4 = yearly (solar); 5 = yearly lunar.
+ *                        3 = monthly; 4 = yearly; 5 = legacy "每年农历"
+ *                        (kept for old backups; new yearly-lunar events still
+ *                        use 5 so every existing consumer keeps working).
  *                        Recurring events always count down to their next
  *                        occurrence (never "past").
- * @param lunarMonth      For repeatType 5: lunar month of the anniversary.
- * @param lunarDay        For repeatType 5: lunar day of the anniversary.
+ * @param lunarMonth      Lunar month for any repeat type whose 农历 switch is
+ *                        on (not just type 5). Sign-encoded: positive =
+ *                        normal month, negative = leap month (闰月), see
+ *                        [LunarCalendar.encodeLunarMonth]. Solar events leave
+ *                        it null. For type 5, null means "derive from
+ *                        epochDay" (legacy).
+ * @param lunarDay        Lunar day for any repeat type whose 农历 switch is on.
+ *                        Null = derive from epochDay. Day 30 is clamped to
+ *                        the month's actual 29/30 days when computing.
  * @param repeatWeekday   For repeatType 2: weekday 1(周一)..7(周日); null =
  *                        derive from epochDay (legacy events).
  * @param repeatMonthDay  For repeatType 3/4: day of month 1..31; null =

@@ -39,7 +39,26 @@ object LunarCalendar {
     private const val BASE_YEAR = 1900
     private val BASE_DATE = LocalDate.of(1900, 1, 31)
 
+    /** Supported lunar-year range (inclusive), matching [LUNAR_INFO]. */
+    const val LUNAR_YEAR_MIN = BASE_YEAR
+    const val LUNAR_YEAR_MAX = 2100
+
     data class LunarDate(val year: Int, val month: Int, val day: Int, val isLeapMonth: Boolean)
+
+    /**
+     * One selectable lunar month of a given year.
+     *
+     * @param month     1..12 (normal month number)
+     * @param isLeap    true for the leap month (闰月) of the same number
+     * @param days     29 or 30
+     * @param label    display label, e.g. "正月", "闰四月", "腊月"
+     */
+    data class LunarMonthInfo(
+        val month: Int,
+        val isLeap: Boolean,
+        val days: Int,
+        val label: String,
+    )
 
     private fun info(year: Int): Int = LUNAR_INFO[year - BASE_YEAR]
 
@@ -49,8 +68,69 @@ object LunarCalendar {
     private fun leapMonthDays(year: Int): Int =
         if (leapMonth(year) != 0 && (info(year) and 0x10000) != 0) 30 else 29
 
-    private fun monthDays(year: Int, month: Int): Int =
-        if (info(year) and (0x10000 shr month) != 0) 30 else 29
+    /**
+     * Length (29/30) of [month] in [year]. When [isLeapMonth] is true but the
+     * year has no leap month of that number, the normal month length is used
+     * (graceful fallback for recurring anniversaries).
+     */
+    fun monthDays(year: Int, month: Int, isLeapMonth: Boolean = false): Int {
+        require(month in 1..12) { "lunar month must be 1..12, was $month" }
+        return if (isLeapMonth && leapMonth(year) == month) {
+            leapMonthDays(year)
+        } else if (info(year) and (0x10000 shr month) != 0) {
+            30
+        } else {
+            29
+        }
+    }
+
+    /**
+     * The ordered month slots of a lunar year: 1..12 with the leap month
+     * inserted directly after its normal counterpart. Used by the month
+     * wheel, which must be index-based because the list length changes
+     * between leap and non-leap years.
+     */
+    fun monthsOf(year: Int): List<LunarMonthInfo> = buildList {
+        for (m in 1..12) {
+            add(LunarMonthInfo(m, isLeap = false, days = monthDays(year, m), label = monthLabel(m)))
+            if (leapMonth(year) == m) {
+                add(
+                    LunarMonthInfo(
+                        month = m,
+                        isLeap = true,
+                        days = leapMonthDays(year),
+                        label = monthLabel(m, isLeapMonth = true),
+                    )
+                )
+            }
+        }
+    }
+
+    private val MONTH_NAMES =
+        arrayOf("正", "二", "三", "四", "五", "六", "七", "八", "九", "十", "冬", "腊")
+
+    /** "正月" / "二月" / … / "冬月" / "腊月"; prefixes 闰 for leap months. */
+    fun monthLabel(month: Int, isLeapMonth: Boolean = false): String {
+        require(month in 1..12) { "lunar month must be 1..12, was $month" }
+        val base = "${MONTH_NAMES[month - 1]}月"
+        return if (isLeapMonth) "闰$base" else base
+    }
+
+    /**
+     * Encodes a lunar month into the single Int stored in
+     * [com.chayewuu.hypermatter.data.CountdownEvent.lunarMonth]:
+     * positive = normal month, negative = leap month. This keeps old
+     * backups readable (they only ever stored positive months) and avoids
+     * adding a new serialized field.
+     */
+    fun encodeLunarMonth(month: Int, isLeapMonth: Boolean): Int =
+        if (isLeapMonth) -month else month
+
+    /** Inverse of [encodeLunarMonth]. */
+    fun decodeLunarMonth(encoded: Int): Pair<Int, Boolean> {
+        val month = kotlin.math.abs(encoded).coerceIn(1, 12)
+        return month to (encoded < 0)
+    }
 
     private fun yearDays(year: Int): Int {
         var sum = 348
@@ -62,11 +142,19 @@ object LunarCalendar {
         return sum + if (leapMonth(year) != 0) leapMonthDays(year) else 0
     }
 
-    /** Solar -> lunar. Supports 1900-01-31 .. 2100-12-31 (clamped outside). */
+    /**
+     * Last solar day covered by [LUNAR_INFO]: end of lunar 2100 (2101-01-28).
+     * Dates after this are outside the supported range and clamp to it.
+     */
+    val MAX_SOLAR_DATE: LocalDate by lazy {
+        lunarToSolar(LUNAR_YEAR_MAX, 12, monthDays(LUNAR_YEAR_MAX, 12))
+    }
+
+    /** Solar -> lunar. Supports 1900-01-31 .. 2101-01-28 (clamped outside). */
     fun solarToLunar(date: LocalDate): LunarDate {
         val d = when {
             date.isBefore(BASE_DATE) -> BASE_DATE
-            date.year > 2100 -> LocalDate.of(2100, 12, 31)
+            date.isAfter(MAX_SOLAR_DATE) -> MAX_SOLAR_DATE
             else -> date
         }
 
@@ -95,14 +183,30 @@ object LunarCalendar {
         return LunarDate(year, month, offset + 1, isLeap)
     }
 
-    /** Lunar -> solar. */
+    /**
+     * Lunar -> solar.
+     *
+     * The day is clamped to the actual length of the target month (a 30th
+     * day in a 29-day month becomes that month's last day instead of
+     * overflowing into the next month). A leap month that does not exist in
+     * [year] falls back to the normal month, so old "腊月三十" style
+     * anniversaries stay valid in short years.
+     */
     fun lunarToSolar(year: Int, month: Int, day: Int, isLeapMonth: Boolean = false): LocalDate {
+        require(year in LUNAR_YEAR_MIN..LUNAR_YEAR_MAX) {
+            "lunar year must be $LUNAR_YEAR_MIN..$LUNAR_YEAR_MAX, was $year"
+        }
+        require(month in 1..12) { "lunar month must be 1..12, was $month" }
+
+        val leap = leapMonth(year)
+        val useLeap = isLeapMonth && leap == month
+        val actualDay = day.coerceIn(1, monthDays(year, month, useLeap))
+
         var offset = 0
         for (y in BASE_YEAR until year) offset += yearDays(y)
-        val leap = leapMonth(year)
         var m = 1
         var isLeap = false
-        while (m < month || (m == month && isLeap != isLeapMonth)) {
+        while (m < month || (m == month && isLeap != useLeap)) {
             val md = if (isLeap) leapMonthDays(year) else monthDays(year, m)
             offset += md
             if (!isLeap && leap != 0 && m == leap) {
@@ -116,18 +220,32 @@ object LunarCalendar {
             }
             m++
         }
-        offset += day - 1
+        offset += actualDay - 1
         return BASE_DATE.plusDays(offset.toLong())
     }
 
     /**
      * The next solar date at/after [from] whose lunar date has the given
      * [lunarMonth]/[lunarDay] (anniversaries like 春节/端午/中秋).
+     *
+     * Leap months are preserved when [isLeapMonth] is true and the target
+     * year has that leap month; otherwise the normal month is used. Day 30
+     * is clamped to the month's actual length (29 in short months).
      */
-    fun nextLunarAnniversary(lunarMonth: Int, lunarDay: Int, from: LocalDate): LocalDate {
+    fun nextLunarAnniversary(lunarMonth: Int, lunarDay: Int, from: LocalDate): LocalDate =
+        nextLunarAnniversary(lunarMonth, lunarDay, isLeapMonth = false, from = from)
+
+    fun nextLunarAnniversary(
+        lunarMonth: Int,
+        lunarDay: Int,
+        isLeapMonth: Boolean,
+        from: LocalDate,
+    ): LocalDate {
         var year = solarToLunar(from).year
-        repeat(3) {
-            val candidate = lunarToSolar(year, lunarMonth, lunarDay)
+        while (year <= LUNAR_YEAR_MAX) {
+            val useLeap = isLeapMonth && leapMonth(year) == lunarMonth
+            val day = lunarDay.coerceIn(1, monthDays(year, lunarMonth, useLeap))
+            val candidate = lunarToSolar(year, lunarMonth, day, useLeap)
             if (!candidate.isBefore(from)) return candidate
             year++
         }
@@ -135,7 +253,27 @@ object LunarCalendar {
         var d = from
         repeat(400) {
             val ld = solarToLunar(d)
-            if (!ld.isLeapMonth && ld.month == lunarMonth && ld.day == lunarDay) return d
+            val useLeap = isLeapMonth && leapMonth(ld.year) == lunarMonth
+            val days = monthDays(ld.year, ld.month, ld.isLeapMonth)
+            val targetDay = lunarDay.coerceIn(1, days)
+            if (ld.month == lunarMonth && ld.isLeapMonth == useLeap && ld.day == targetDay) return d
+            d = d.plusDays(1)
+        }
+        return from
+    }
+
+    /**
+     * The next solar date at/after [from] that falls on lunar day
+     * [lunarDay] in any lunar month (including leap months). This is the
+     * "每月农历" recurrence. A 30th day is clamped to 29 in short months.
+     */
+    fun nextLunarMonthly(lunarDay: Int, from: LocalDate): LocalDate {
+        var d = from
+        repeat(400) {
+            val ld = solarToLunar(d)
+            val days = monthDays(ld.year, ld.month, ld.isLeapMonth)
+            val targetDay = lunarDay.coerceIn(1, days)
+            if (ld.day == targetDay) return d
             d = d.plusDays(1)
         }
         return from

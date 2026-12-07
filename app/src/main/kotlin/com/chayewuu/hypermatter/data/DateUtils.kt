@@ -27,6 +27,31 @@ object DateUtils {
     fun isRecurring(event: CountdownEvent): Boolean = effectiveRepeatType(event) != 0
 
     /**
+     * Whether the event's date/repeat is expressed in the lunar calendar.
+     *
+     * `repeatType == 5` is the legacy "每年农历" representation; every other
+     * repeat type opts into lunar by carrying lunar month/day components
+     * (the picker always stores them when the 农历 switch is on, even for
+     * daily/weekly where the recurrence itself is calendar-independent).
+     * Solar events have both fields null.
+     */
+    fun isLunarCalendar(event: CountdownEvent): Boolean =
+        event.repeatType == 5 || event.lunarMonth != null || event.lunarDay != null
+
+    /** The stored lunar month (sign-encoded, see [LunarCalendar.decodeLunarMonth]), or the anchor's. */
+    fun lunarMonthValue(event: CountdownEvent): Int {
+        event.lunarMonth?.let { return it }
+        val ld = LunarCalendar.solarToLunar(LocalDate.ofEpochDay(event.epochDay))
+        return LunarCalendar.encodeLunarMonth(ld.month, ld.isLeapMonth)
+    }
+
+    /** The stored lunar day, or the anchor date's lunar day. */
+    fun lunarDayValue(event: CountdownEvent): Int {
+        event.lunarDay?.let { return it }
+        return LunarCalendar.solarToLunar(LocalDate.ofEpochDay(event.epochDay)).day
+    }
+
+    /**
      * Effective repeat type: an explicit setting (1..5) always wins; events in
      * the built-in 纪念日 / 生日 categories default to yearly (4) —
      * anniversaries and birthdays roll to the next year after the day passes
@@ -103,47 +128,62 @@ object DateUtils {
 
     /**
      * The effective target date: for one-off events the stored date; for
-     * recurring events the next occurrence at/after today.
+     * recurring events the next occurrence at/after [now].
+     *
+     * [now] is injectable for deterministic tests; production callers use
+     * the default (the real current date).
      */
-    fun effectiveDate(event: CountdownEvent): LocalDate {
+    fun effectiveDate(event: CountdownEvent, now: LocalDate = today()): LocalDate {
         if (!isRecurring(event)) return LocalDate.ofEpochDay(event.epochDay)
-        val today = today()
         val anchor = LocalDate.ofEpochDay(event.epochDay)
+        val lunar = isLunarCalendar(event)
         return when (effectiveRepeatType(event)) {
-            1 -> today // daily
+            1 -> now // daily
             2 -> { // weekly: chosen weekday (or the anchor's, legacy)
                 val weekday = event.repeatWeekday ?: anchor.dayOfWeek.value
-                val delta = (weekday - today.dayOfWeek.value + 7) % 7
-                today.plusDays(delta.toLong())
+                val delta = (weekday - now.dayOfWeek.value + 7) % 7
+                now.plusDays(delta.toLong())
             }
-            3 -> { // monthly: chosen day-of-month (clamped)
-                val targetDay = event.repeatMonthDay ?: anchor.dayOfMonth
-                val candidate = today.withDayOfMonth(
-                    targetDay.coerceIn(1, today.lengthOfMonth()),
-                )
-                if (candidate.isBefore(today)) {
-                    val nextMonth = today.plusMonths(1)
-                    nextMonth.withDayOfMonth(
-                        targetDay.coerceIn(1, nextMonth.lengthOfMonth()),
-                    )
+            3 -> { // monthly: chosen day-of-month (clamped), lunar or solar
+                if (lunar) {
+                    LunarCalendar.nextLunarMonthly(lunarDayValue(event), now)
                 } else {
-                    candidate
+                    val targetDay = event.repeatMonthDay ?: anchor.dayOfMonth
+                    val candidate = now.withDayOfMonth(
+                        targetDay.coerceIn(1, now.lengthOfMonth()),
+                    )
+                    if (candidate.isBefore(now)) {
+                        val nextMonth = now.plusMonths(1)
+                        nextMonth.withDayOfMonth(
+                            targetDay.coerceIn(1, nextMonth.lengthOfMonth()),
+                        )
+                    } else {
+                        candidate
+                    }
                 }
             }
             4 -> { // yearly: chosen month/day (Feb 29 -> Feb 28 fallback)
-                val targetMonth = event.repeatYearMonth ?: anchor.monthValue
-                val targetDay = event.repeatMonthDay ?: anchor.dayOfMonth
-                val candidate = safeDateOf(today.year, targetMonth, targetDay)
-                if (candidate.isBefore(today)) {
-                    safeDateOf(today.year + 1, targetMonth, targetDay)
+                if (lunar) {
+                    val (month, leap) = LunarCalendar.decodeLunarMonth(lunarMonthValue(event))
+                    LunarCalendar.nextLunarAnniversary(
+                        month, lunarDayValue(event), leap, now,
+                    )
                 } else {
-                    candidate
+                    val targetMonth = event.repeatYearMonth ?: anchor.monthValue
+                    val targetDay = event.repeatMonthDay ?: anchor.dayOfMonth
+                    val candidate = safeDateOf(now.year, targetMonth, targetDay)
+                    if (candidate.isBefore(now)) {
+                        safeDateOf(now.year + 1, targetMonth, targetDay)
+                    } else {
+                        candidate
+                    }
                 }
             }
-            5 -> { // yearly lunar anniversary
-                val lm = event.lunarMonth ?: anchor.let { LunarCalendar.solarToLunar(it).month }
-                val ld = event.lunarDay ?: anchor.let { LunarCalendar.solarToLunar(it).day }
-                LunarCalendar.nextLunarAnniversary(lm, ld, today)
+            5 -> { // legacy "每年农历" + new yearly-lunar representation
+                val (month, leap) = LunarCalendar.decodeLunarMonth(lunarMonthValue(event))
+                LunarCalendar.nextLunarAnniversary(
+                    month, lunarDayValue(event), leap, now,
+                )
             }
             else -> anchor
         }
@@ -156,32 +196,46 @@ object DateUtils {
     }
 
     /**
-     * Human-readable repeat label, e.g. "每周六" / "每年 农历八月十五".
+     * Human-readable repeat label, e.g. "每周六" / "每月农历十五" /
+     * "每年 农历八月十五".
      */
     fun repeatLabel(event: CountdownEvent): String {
+        val lunar = isLunarCalendar(event)
         return when (effectiveRepeatType(event)) {
             1 -> {
                 val h = event.timeHour
                 val m = event.timeMinute
-                if (h != null && m != null)
+                val base = if (h != null && m != null)
                     "每天 %02d:%02d".format(h, m)
                 else
                     "每天"
+                if (lunar) "$base（农历）" else base
             }
-            2 -> "每周${weekdayName(event.repeatWeekday ?: LocalDate.ofEpochDay(event.epochDay).dayOfWeek.value)}"
-            3 -> "每月${event.repeatMonthDay ?: LocalDate.ofEpochDay(event.epochDay).dayOfMonth}日"
+            2 -> {
+                val base = "每周${weekdayName(event.repeatWeekday ?: LocalDate.ofEpochDay(event.epochDay).dayOfWeek.value)}"
+                if (lunar) "$base（农历）" else base
+            }
+            3 -> {
+                if (lunar) {
+                    "每月农历${lunarDayName(lunarDayValue(event))}"
+                } else {
+                    "每月${event.repeatMonthDay ?: LocalDate.ofEpochDay(event.epochDay).dayOfMonth}日"
+                }
+            }
             4 -> {
-                val anchor = LocalDate.ofEpochDay(event.epochDay)
-                val m = event.repeatYearMonth ?: anchor.monthValue
-                val d = event.repeatMonthDay ?: anchor.dayOfMonth
-                "每年${m}月${d}日"
+                if (lunar) {
+                    val (m, leap) = LunarCalendar.decodeLunarMonth(lunarMonthValue(event))
+                    "每年农历${LunarCalendar.monthLabel(m, leap)}${lunarDayName(lunarDayValue(event))}"
+                } else {
+                    val anchor = LocalDate.ofEpochDay(event.epochDay)
+                    val m = event.repeatYearMonth ?: anchor.monthValue
+                    val d = event.repeatMonthDay ?: anchor.dayOfMonth
+                    "每年${m}月${d}日"
+                }
             }
             5 -> {
-                val anchor = LocalDate.ofEpochDay(event.epochDay)
-                val lm = event.lunarMonth ?: LunarCalendar.solarToLunar(anchor).month
-                val ld = event.lunarDay ?: LunarCalendar.solarToLunar(anchor).day
-                val lmStr = if (lm == 12) "腊月" else if (lm == 11) "冬月" else "${lunarMonthName(lm)}月"
-                "每年农历$lmStr${lunarDayName(ld)}"
+                val (m, leap) = LunarCalendar.decodeLunarMonth(lunarMonthValue(event))
+                "每年农历${LunarCalendar.monthLabel(m, leap)}${lunarDayName(lunarDayValue(event))}"
             }
             else -> ""
         }
@@ -284,6 +338,42 @@ object DateUtils {
     fun formatDate(epochDay: Long): String {
         val date = LocalDate.ofEpochDay(epochDay)
         return "${date.year}年${date.monthValue}月${date.dayOfMonth}日"
+    }
+
+    /**
+     * Date line for an event, adding the lunar reading when the event is
+     * expressed in the lunar calendar:
+     * `2025年10月6日 · 农历八月十五`.
+     *
+     * [epochDay] is the date to render (callers pass either the stored date or
+     * [effectiveEpochDay]); the lunar part comes from converting that same day,
+     * so it always matches what is shown. Pure — no `today()` involved.
+     */
+    fun formatEventDate(event: CountdownEvent, epochDay: Long): String {
+        val solarText = formatDate(epochDay)
+        if (!isLunarCalendar(event)) return solarText
+        val lunar = LunarCalendar.solarToLunar(LocalDate.ofEpochDay(epochDay))
+        return "$solarText · 农历${LunarCalendar.monthLabel(lunar.month, lunar.isLeapMonth)}${lunarDayName(lunar.day)}"
+    }
+
+    /**
+     * Convert a solar month/day rule to the stored lunar rule, keeping the
+     * same day: returns (sign-encoded lunar month, lunar day).
+     */
+    fun solarRuleToLunar(year: Int, month: Int, day: Int): Pair<Int, Int> {
+        val lunar = LunarCalendar.solarToLunar(safeDateOf(year, month, day))
+        return LunarCalendar.encodeLunarMonth(lunar.month, lunar.isLeapMonth) to lunar.day
+    }
+
+    /**
+     * Convert a stored lunar rule back to a solar month/day rule for [lunarYear],
+     * keeping the same day (short-month day 30 falls back to the month's last day).
+     */
+    fun lunarRuleToSolar(lunarYear: Int, lunarMonth: Int, lunarDay: Int): Pair<Int, Int> {
+        val (month, leap) = LunarCalendar.decodeLunarMonth(lunarMonth)
+        val year = lunarYear.coerceIn(LunarCalendar.LUNAR_YEAR_MIN, LunarCalendar.LUNAR_YEAR_MAX)
+        val solar = LunarCalendar.lunarToSolar(year, month, lunarDay, leap)
+        return solar.monthValue to solar.dayOfMonth
     }
 
     /**
