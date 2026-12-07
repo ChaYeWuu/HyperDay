@@ -1,6 +1,9 @@
 <resources>
     <string name="app_name">HyperDay</string>
 
+    <!-- Event detail -->
+    <string name="event_detail_target_date">目标日</string>
+
     <!-- Sharing -->
     <string name="share_background_loading">背景正在加载，请稍后再分享</string>
     <string name="share_failed">分享失败：%1$s</string>

@@ -72,6 +72,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -276,12 +277,12 @@ fun EventDetailPage(
 
     val isPast = DateUtils.isPastEvent(event)
     val dayNum = DateUtils.dayNumber(event)
-    // Recurring events display their next occurrence + repeat label.
-    val effectiveDay = DateUtils.effectiveEpochDay(event)
-    val dateStr = DateUtils.formatEventDate(event, effectiveDay)
-    val weekday = DateUtils.weekdayLabel(effectiveDay)
-    val repeatLabel = DateUtils.repeatLabel(event)
-    val dateLine = if (repeatLabel.isNotBlank()) "$repeatLabel · $dateStr" else "$dateStr $weekday"
+    // Selected-calendar target date only; no repeat rule concatenated (the
+    // lunar repeat label duplicated the lunar date).
+    val targetDate = DateUtils.formatTargetDate(
+        event,
+        DateUtils.effectiveEpochDay(event),
+    )
 
     val glassSupported = isRuntimeShaderSupported()
     val colorMode by settingsStore.colorMode.collectAsState()
@@ -566,7 +567,7 @@ fun EventDetailPage(
                     )
                 }
                 val text = "「${event.title}」${DateUtils.describe(event)}" +
-                    "（${if (repeatLabel.isNotBlank()) "$repeatLabel · " else ""}$dateStr）—— 来自 HyperDay"
+                    "（$targetDate）—— 来自 HyperDay"
                 val intent = Intent(Intent.ACTION_SEND).apply {
                     type = "image/png"
                     putExtra(Intent.EXTRA_STREAM, shareUri)
@@ -817,7 +818,7 @@ fun EventDetailPage(
                             }
                         }
                         Spacer(Modifier.height(30.dp))
-                        // Hairline divider above the start date block
+                        // Hairline divider above the target date block
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth(0.72f)
@@ -826,14 +827,14 @@ fun EventDetailPage(
                         )
                         Spacer(Modifier.height(16.dp))
                         FancyText(
-                            text = if (repeatLabel.isNotBlank()) "下次发生" else "起始日",
+                            text = stringResource(R.string.event_detail_target_date),
                             autoColor = onCardSummary,
                             settings = effFontSettings,
                             style = MiuixTheme.textStyles.footnote2,
                         )
                         Spacer(Modifier.height(4.dp))
                         FancyText(
-                            text = dateLine,
+                            text = targetDate,
                             autoColor = onCard,
                             settings = effFontSettings,
                             style = MiuixTheme.textStyles.body1,

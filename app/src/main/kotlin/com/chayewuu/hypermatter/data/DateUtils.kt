@@ -357,6 +357,33 @@ object DateUtils {
     }
 
     /**
+     * Convenience overload using the event's selected calendar. Target date
+     * only: solar -> `2027年11月4日`, lunar -> `农历2027年十月初七`.
+     *
+     * The lunar year comes from converting [epochDay], so a date in
+     * Gregorian January keeps its previous lunar year (e.g. 2025-01-28 is
+     * `农历2024年腊月廿九`) and leap months keep their 闰 marker.
+     *
+     * Unlike [formatEventDate] this never mixes both calendars. Target-date
+     * displays use it on its own, without prepending [repeatLabel]. Pure — no
+     * `today()` involved.
+     */
+    fun formatTargetDate(event: CountdownEvent, epochDay: Long): String =
+        formatTargetDate(epochDay, isLunarCalendar(event))
+
+    /**
+     * Selected-calendar target date without an event instance.
+     *
+     * @param lunarCalendar true renders the lunar reading
+     *        (`农历2027年十月初七`), false the solar date (`2027年11月4日`).
+     */
+    fun formatTargetDate(epochDay: Long, lunarCalendar: Boolean): String {
+        if (!lunarCalendar) return formatDate(epochDay)
+        val lunar = LunarCalendar.solarToLunar(LocalDate.ofEpochDay(epochDay))
+        return "农历${lunar.year}年${LunarCalendar.monthLabel(lunar.month, lunar.isLeapMonth)}${lunarDayName(lunar.day)}"
+    }
+
+    /**
      * Convert a solar month/day rule to the stored lunar rule, keeping the
      * same day: returns (sign-encoded lunar month, lunar day).
      */

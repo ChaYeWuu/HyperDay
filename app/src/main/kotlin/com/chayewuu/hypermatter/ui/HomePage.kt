@@ -356,11 +356,14 @@ private fun EventCard(
     val dayNum = DateUtils.dayNumber(event)
     val isPast = DateUtils.isPastEvent(event)
     val effectiveDay = DateUtils.effectiveEpochDay(event)
-    val dateStr = DateUtils.formatEventDate(event, effectiveDay)
-    val weekday = DateUtils.weekdayLabel(effectiveDay)
-    val repeatLabel = DateUtils.repeatLabel(event)
-    // Date line: recurring events show their repeat rule + next occurrence.
-    val dateLine = if (repeatLabel.isNotBlank()) "$repeatLabel · $dateStr" else "$dateStr $weekday"
+    val targetDate = DateUtils.formatTargetDate(event, effectiveDay)
+    // Selected-calendar target date only. The lunar reading already carries
+    // the calendar, so no repeat label is appended (it duplicated it).
+    val dateLine = if (DateUtils.isLunarCalendar(event)) {
+        targetDate
+    } else {
+        "$targetDate ${DateUtils.weekdayLabel(effectiveDay)}"
+    }
 
     val view = LocalView.current
     var showMenu by remember { mutableStateOf(false) }

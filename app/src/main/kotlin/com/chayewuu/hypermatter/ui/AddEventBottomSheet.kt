@@ -31,8 +31,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.chayewuu.hypermatter.R
 import com.chayewuu.hypermatter.data.CategoryStore
 import com.chayewuu.hypermatter.data.CountdownEvent
 import com.chayewuu.hypermatter.data.DateUtils
@@ -49,10 +51,11 @@ import top.yukonga.miuix.kmp.basic.NumberPickerDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.ChevronForward
+import top.yukonga.miuix.kmp.icon.extended.Back
 import top.yukonga.miuix.kmp.icon.extended.Close
 import top.yukonga.miuix.kmp.icon.extended.Ok
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
+import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -112,10 +115,10 @@ private fun repeatOptionOf(raw: Int?): Int {
 /**
  * Bottom sheet for adding / editing a countdown event.
  *
- * The form stays compact; tapping 重复/节假日 slides in a selection page and
- * every repeat type except 不重复 then slides into its own config page
- * (每天→时间, 每周→星期, 每月→几号, 每年→月日). Every config page has its
- * own 农历 switch, so lunar dates are no longer limited to "每年农历".
+ * The form keeps frequency and date/time in separate rows. Changing 重复
+ * opens the corresponding config page (每天→时间, 每周→星期, 每月→几号,
+ * 每年→月日); the date/time row can reopen it without resetting the draft.
+ * Every config page has its own 农历 switch.
  *
  * The date picker (不重复 / 生日) is a dedicated page that mirrors MIUI's
  * date picker: title + current-date summary, independent 年/月/日 column
@@ -214,7 +217,7 @@ fun AddEventBottomSheet(
     val headerStyle = MiuixTheme.textStyles.footnote2
     val headerColor = MiuixTheme.colorScheme.onSurfaceVariantSummary
 
-    /** Shared "go back one level" used by the back gesture and × button. */
+    /** Shared "go back one level" used by the back gesture and back arrow. */
     fun pageBack() {
         page = when (page) {
             AddSheetPage.FORM -> return
@@ -471,8 +474,11 @@ fun AddEventBottomSheet(
                 },
             ) {
                 Icon(
-                    imageVector = MiuixIcons.Close,
-                    contentDescription = "取消",
+                    imageVector = if (page == AddSheetPage.FORM) MiuixIcons.Close else MiuixIcons.Back,
+                    contentDescription = stringResource(
+                        if (page == AddSheetPage.FORM) R.string.date_editor_cancel
+                        else R.string.date_editor_back,
+                    ),
                     tint = MiuixTheme.colorScheme.onBackground,
                 )
             }
@@ -622,12 +628,38 @@ fun AddEventBottomSheet(
                     ) {
                         OverlayDropdownPreference(
                             title = "重复",
-                            summary = repeatSummary,
+                            summary = RepeatItems[repeatType],
                             items = RepeatItems,
                             selectedIndex = repeatType,
                             showValue = false,
                             renderInRootScaffold = false,
                             onSelectedIndexChange = { selectRepeat(it) },
+                        )
+                        // Always provide a direct date/time editor entry, including
+                        // recurring events. Reopening is not a frequency change.
+                        ArrowPreference(
+                            title = stringResource(
+                                when {
+                                    isBirthdayCategory -> R.string.date_editor_birth_date
+                                    repeatType == 1 -> R.string.date_editor_time
+                                    else -> R.string.date_editor_date
+                                },
+                            ),
+                            summary = when {
+                                repeatType == 0 || isBirthdayCategory ->
+                                    DateUtils.formatTargetDate(anchorDate.toEpochDay(), isLunar)
+                                repeatType == 2 -> DateUtils.weekdayName(weekday)
+                                else -> repeatSummary.removePrefix(RepeatItems[repeatType]).trimStart()
+                            },
+                            onClick = {
+                                if (repeatType == 0 || isBirthdayCategory) {
+                                    openDatePicker()
+                                } else {
+                                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                                    // No reseeding: preserve the current config draft.
+                                    page = AddSheetPage.CONFIG
+                                }
+                            },
                         )
                         // Category: 未分类 + every category (built-in & custom).
                         val categoryItems = listOf("未分类") + categories.map { it.name }
@@ -708,46 +740,6 @@ fun AddEventBottomSheet(
                         )
                     }
 
-                    // Date row — meaningful for one-off events and birthdays.
-                    // Recurring events get their parameters from the config
-                    // page, but the anchor year is still retained in epochDay.
-                    if (repeatType == 0 || isBirthdayCategory) {
-                        val lunarText = "农历${LunarCalendar.monthLabel(anchorLunar.month, anchorLunar.isLeapMonth)}${DateUtils.lunarDayName(anchorLunar.day)}"
-                        val dateText = "${year}年${month}月${day}日" +
-                            if (isLunar) " · $lunarText" else ""
-                        Card(modifier = Modifier.fillMaxWidth()) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { openDatePicker() }
-                                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = if (isBirthdayCategory) "出生日期" else "日期",
-                                        style = MiuixTheme.textStyles.body1,
-                                        color = MiuixTheme.colorScheme.onSurface,
-                                    )
-                                    Text(
-                                        text = if (isBirthdayCategory) {
-                                            "用于计算年龄与生肖 · $dateText"
-                                        } else {
-                                            dateText
-                                        },
-                                        style = MiuixTheme.textStyles.body2,
-                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                    )
-                                }
-                                Icon(
-                                    imageVector = MiuixIcons.ChevronForward,
-                                    contentDescription = "选择日期",
-                                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                )
-                            }
-                        }
-                    }
-
                     // One-line live preview (compact — keeps the form
                     // short enough to never need scrolling).
                     val previewText = when {
@@ -783,24 +775,20 @@ fun AddEventBottomSheet(
                         repeatType == 0 -> {
                             val selectedDate = safeLocalDate(year, month, day)
                             val diff = selectedDate.toEpochDay() - DateUtils.todayEpochDay()
-                            val lunarSuffix = if (isLunar) {
-                                val ld = LunarCalendar.solarToLunar(selectedDate)
-                                "（农历${LunarCalendar.monthLabel(ld.month, ld.isLeapMonth)}${DateUtils.lunarDayName(ld.day)}）"
-                            } else ""
                             when {
-                                diff == 0L -> "就是今天$lunarSuffix"
-                                diff > 0 -> "距离 ${selectedDate.year}年${selectedDate.monthValue}月${selectedDate.dayOfMonth}日$lunarSuffix 还有 $diff 天"
-                                else -> "距离 ${selectedDate.year}年${selectedDate.monthValue}月${selectedDate.dayOfMonth}日$lunarSuffix 已过去 ${-diff} 天"
+                                diff == 0L -> stringResource(R.string.date_editor_today)
+                                diff > 0 -> stringResource(R.string.date_editor_days_left, diff)
+                                else -> stringResource(R.string.date_editor_days_since, -diff)
                             }
                         }
-                        // Daily: the countdown is always "today" — just the rule.
-                        repeatType == 1 -> repeatSummary
+                        // Date/time is already visible in its editable row.
+                        repeatType == 1 -> stringResource(R.string.date_editor_today)
                         else -> {
                             val probeRepeat = if (repeatType == 4 && isLunar) 5 else repeatType
                             val probe = CountdownEvent(
                                 id = "preview",
                                 title = "",
-                                epochDay = DateUtils.todayEpochDay(),
+                                epochDay = anchorDate.toEpochDay(),
                                 note = null,
                                 repeatType = probeRepeat.takeIf { it != 0 },
                                 lunarMonth = if (isLunar) lunarMonth else null,
@@ -813,8 +801,8 @@ fun AddEventBottomSheet(
                             )
                             val nextDate = DateUtils.effectiveDate(probe)
                             val diff = nextDate.toEpochDay() - DateUtils.todayEpochDay()
-                            if (diff == 0L) "「$repeatSummary」 就是今天"
-                            else "「$repeatSummary」 下次 ${nextDate.year}年${nextDate.monthValue}月${nextDate.dayOfMonth}日，还有 $diff 天"
+                            if (diff == 0L) stringResource(R.string.date_editor_today)
+                            else stringResource(R.string.date_editor_days_left, diff)
                         }
                     }
                     Text(
@@ -828,6 +816,7 @@ fun AddEventBottomSheet(
                 AddSheetPage.CONFIG -> Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
                         .padding(bottom = 16.dp),
                 ) {
                     // Every repeat type gets its own 公历/农历 choice.
@@ -836,16 +825,6 @@ fun AddEventBottomSheet(
                             checked = isLunar,
                             onCheckedChange = { toggleLunar(it) },
                             title = "农历",
-                            summary = when (repeatType) {
-                                1, 2 -> "每天/每周的重复与历法无关，仅记录选择的历法"
-                                3 -> if (isLunar) {
-                                    "按农历每月第${lunarDay ?: 1}天重复"
-                                } else {
-                                    "按公历每月第${monthDay}天重复"
-                                }
-                                4 -> if (isLunar) "按农历月日重复" else "按公历月日重复"
-                                else -> ""
-                            },
                         )
                     }
 
@@ -954,14 +933,6 @@ fun AddEventBottomSheet(
                                     textStyle = pickerTextStyle,
                                     modifier = Modifier.fillMaxWidth(),
                                 )
-                                if (isLunar) {
-                                    Text(
-                                        text = "农历小月自动按廿九计算",
-                                        style = MiuixTheme.textStyles.body2,
-                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                        modifier = Modifier.padding(top = 8.dp),
-                                    )
-                                }
                             }
                         }
 
@@ -1070,25 +1041,10 @@ fun AddEventBottomSheet(
                                             modifier = Modifier.weight(1f),
                                         )
                                     }
-                                    if (isLunar) {
-                                        Text(
-                                            text = "闰月仅在该年存在时生效，否则按同名普通月计算；小月按廿九计算",
-                                            style = MiuixTheme.textStyles.body2,
-                                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                            modifier = Modifier.padding(top = 8.dp),
-                                        )
-                                    }
                                 }
                             }
                         }
                     }
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = "· 调整完成后点击右上角 ✓ 返回",
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        style = MiuixTheme.textStyles.body2,
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                    )
                 }
 
                 AddSheetPage.DATE -> {
