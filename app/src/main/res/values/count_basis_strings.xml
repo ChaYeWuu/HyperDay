@@ -1,0 +1,9 @@
+<resources>
+    <string name="count_basis_elapsed">已走过</string>
+    <string name="count_basis_next">距下一次</string>
+    <string name="count_basis_show_next">查看下一次</string>
+    <string name="count_basis_show_elapsed">查看已走过</string>
+    <string name="count_basis_days">天</string>
+    <string name="count_basis_start_date">起始日</string>
+    <string name="count_basis_active_events">倒数与纪念</string>
+</resources>

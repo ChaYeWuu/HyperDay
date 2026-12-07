@@ -1,0 +1,13 @@
+<resources>
+    <string name="widget_count_mode_title">计数口径</string>
+    <string name="widget_count_follow">跟随事件</string>
+    <string name="widget_count_follow_summary">纪念日默认显示已过天数，其他事件显示目标日倒数</string>
+    <string name="widget_count_next">目标日倒数</string>
+    <string name="widget_count_next_summary">重复事件显示距离下一次发生的天数</string>
+    <string name="widget_count_elapsed">从起始日计时</string>
+    <string name="widget_count_elapsed_summary">显示从原始日期至今已过的天数；尚未开始则显示还有多少天</string>
+    <string name="widget_count_start_date">始于 %1$s</string>
+    <string name="widget_count_days_elapsed">天 · 已过</string>
+    <string name="widget_count_elapsed_tag">已过</string>
+    <string name="widget_count_instance_summary">%1$s · %2$s</string>
+</resources>

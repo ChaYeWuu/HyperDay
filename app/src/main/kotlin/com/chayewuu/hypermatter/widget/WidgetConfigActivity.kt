@@ -118,12 +118,14 @@ abstract class WidgetConfigActivityBase : ComponentActivity() {
                     widgetKind = widgetKind,
                     events = events,
                     initialEventId = initialEventId,
+                    initialCountMode = WidgetPrefs.getCountMode(activity, appWidgetId),
                     onCancel = {
                         activity.setResult(RESULT_CANCELED)
                         activity.finish()
                     },
-                    onConfirm = { eventId ->
+                    onConfirm = { eventId, countMode ->
                         WidgetPrefs.setInstanceBinding(activity, appWidgetId, eventId)
+                        WidgetPrefs.setCountMode(activity, appWidgetId, countMode)
                         when (widgetKind) {
                             WidgetKind.CARD -> updateCardWidget(activity, manager, appWidgetId)
                             WidgetKind.MINIMAL -> updateMinimalWidget(activity, manager, appWidgetId)
@@ -158,8 +160,9 @@ private fun WidgetConfigScreen(
     widgetKind: WidgetKind,
     events: List<CountdownEvent>,
     initialEventId: String?,
+    initialCountMode: WidgetCountMode,
     onCancel: () -> Unit,
-    onConfirm: (String?) -> Unit,
+    onConfirm: (String?, WidgetCountMode) -> Unit,
 ) {
     // Same ordering as the widget feed: upcoming soonest first, then past
     // most-recent first.
@@ -178,6 +181,7 @@ private fun WidgetConfigScreen(
     var selectedId by rememberSaveable {
         mutableStateOf(initialEventId?.takeIf { id -> events.any { it.id == id } })
     }
+    var selectedCountMode by rememberSaveable { mutableStateOf(initialCountMode) }
     LaunchedEffect(events) {
         if (selectedId != null && events.none { it.id == selectedId }) selectedId = null
     }
@@ -223,6 +227,24 @@ private fun WidgetConfigScreen(
                         modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
                     )
                 }
+                item(key = "countMode") {
+                    SmallTitle(text = stringResource(R.string.widget_count_mode_title))
+                    Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
+                        WidgetCountMode.entries.forEach { mode ->
+                            val (title, summary) = when (mode) {
+                                WidgetCountMode.FOLLOW_EVENT -> R.string.widget_count_follow to R.string.widget_count_follow_summary
+                                WidgetCountMode.NEXT_OCCURRENCE -> R.string.widget_count_next to R.string.widget_count_next_summary
+                                WidgetCountMode.ELAPSED -> R.string.widget_count_elapsed to R.string.widget_count_elapsed_summary
+                            }
+                            ConfigSelectRow(
+                                title = stringResource(title),
+                                summary = stringResource(summary),
+                                selected = selectedCountMode == mode,
+                                onClick = { selectedCountMode = mode },
+                            )
+                        }
+                    }
+                }
                 item {
                     Spacer(Modifier.height(8.dp))
                     SmallTitle(text = stringResource(R.string.widget_config_event_section))
@@ -261,7 +283,7 @@ private fun WidgetConfigScreen(
             }
             TextButton(
                 text = stringResource(R.string.widget_config_confirm),
-                onClick = { onConfirm(selectedId) },
+                onClick = { onConfirm(selectedId, selectedCountMode) },
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 12.dp),

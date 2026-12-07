@@ -494,7 +494,11 @@ private fun MainTabs(
             if (!locked) selectedIndex = page
         }
     }
+    // Each destination keeps its own collapse state when switching tabs.
+    val homeScrollBehavior = MiuixScrollBehavior(canScroll = { pagerState.currentPage == 0 })
+    val toolsScrollBehavior = MiuixScrollBehavior(canScroll = { pagerState.currentPage == 1 })
     val settingsScrollBehavior = MiuixScrollBehavior(canScroll = { pagerState.currentPage == 2 })
+    val tabScrollBehaviors = listOf(homeScrollBehavior, toolsScrollBehavior, settingsScrollBehavior)
     val windowSize = LocalWindowInfo.current.containerSize
     val density = LocalDensity.current.density
     val widthDp = windowSize.width / density
@@ -570,19 +574,12 @@ private fun MainTabs(
                     transitionSpec = { fadeIn() togetherWith fadeOut() },
                     label = "tabTopBar",
                 ) { (page, wide) ->
-                    if (page == 2 && !wide) {
-                        TopAppBar(
-                            title = titles[page],
-                            color = barColor,
-                            scrollBehavior = settingsScrollBehavior,
-                        )
-                    } else {
-                        SmallTopAppBar(
-                            title = titles[page],
-                            color = barColor,
-                            scrollBehavior = if (page == 2) settingsScrollBehavior else null,
-                        )
-                    }
+                    TopAppBar(
+                        title = titles[page],
+                        color = barColor,
+                        expandable = !wide,
+                        scrollBehavior = tabScrollBehaviors[page],
+                    )
                 }
             }
         },
@@ -652,6 +649,7 @@ private fun MainTabs(
                     when (page) {
                         0 -> HomePage(
                             contentPadding = paddingValues,
+                            scrollBehavior = homeScrollBehavior,
                             onOpenEvent = onOpenEvent,
                             onAddClick = { openAddSheet(homeSelectedCategory) },
                             // FAB stays consistent across all four navigation combinations.
@@ -661,6 +659,7 @@ private fun MainTabs(
                         )
                         1 -> ToolsPage(
                             contentPadding = paddingValues,
+                            scrollBehavior = toolsScrollBehavior,
                             onOpenDeerTracker = onOpenDeerTracker,
                         )
                         2 -> SettingsPage(

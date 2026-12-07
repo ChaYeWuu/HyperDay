@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.chayewuu.hypermatter.ui.glass.LiquidGlassCard
@@ -29,13 +31,16 @@ import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 @Composable
 fun ToolsPage(
     contentPadding: PaddingValues,
+    scrollBehavior: ScrollBehavior,
     onOpenDeerTracker: () -> Unit,
 ) {
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .overScrollVertical()
-            .scrollEndHaptic(),
+            .scrollEndHaptic()
+            .overScrollVertical(onOffsetChanged = { scrollBehavior.state.overscrollOffset = it })
+            .nestedScroll(scrollBehavior.nestedScrollConnection),
+        overscrollEffect = null,
         contentPadding = PaddingValues(
             top = contentPadding.calculateTopPadding(),
             bottom = contentPadding.calculateBottomPadding() + 24.dp,

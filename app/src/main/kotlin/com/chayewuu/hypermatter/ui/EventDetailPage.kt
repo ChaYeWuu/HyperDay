@@ -53,6 +53,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -271,14 +272,13 @@ fun EventDetailPage(
     // Cycle days -> weeks/days -> months/days without changing the target.
     var countdownUnit by remember(event.id) { mutableStateOf(CountdownUnit.DAYS) }
 
-    val isPast = DateUtils.isPastEvent(event)
-    val dayNum = DateUtils.dayNumber(event)
-    // Selected-calendar target date only; no repeat rule concatenated (the
-    // lunar repeat label duplicated the lunar date).
-    val targetDate = DateUtils.formatTargetDate(
-        event,
-        DateUtils.effectiveEpochDay(event),
-    )
+    val canShowElapsed = DateUtils.usesElapsedAnniversary(event)
+    var showNextAnniversary by rememberSaveable(event.id) { mutableStateOf(false) }
+    val elapsedBasis = canShowElapsed && !showNextAnniversary
+    val countDay = DateUtils.presentationEpochDay(event, elapsedBasis)
+    val isPast = elapsedBasis || DateUtils.isPastEvent(event)
+    val dayNum = kotlin.math.abs(countDay - DateUtils.todayEpochDay())
+    val targetDate = DateUtils.formatTargetDate(event, countDay)
 
     val glassSupported = isRuntimeShaderSupported()
     val colorMode by settingsStore.colorMode.collectAsState()
@@ -771,13 +771,11 @@ fun EventDetailPage(
                                 style = MiuixTheme.textStyles.footnote1,
                             )
                         }
-                        DateUtils.anniversaryElapsedDays(event)?.let { elapsed ->
-                            Spacer(Modifier.height(6.dp))
-                            FancyText(
-                                text = stringResource(R.string.anniversary_elapsed_days, elapsed),
-                                autoColor = onCardSummary,
-                                settings = effFontSettings,
-                                style = MiuixTheme.textStyles.body2,
+                        if (canShowElapsed) {
+                            TextButton(
+                                text = stringResource(if (elapsedBasis) R.string.count_basis_show_next else R.string.count_basis_show_elapsed),
+                                onClick = { showNextAnniversary = !showNextAnniversary },
+                                modifier = Modifier.graphicsLayer { alpha = if (hideShareChrome) 0f else 1f },
                             )
                         }
                         Spacer(Modifier.height(26.dp))
@@ -787,11 +785,23 @@ fun EventDetailPage(
                             modifier = Modifier
                                 // Keep the focal block stable, but allow larger
                                 // system fonts and converted spans to grow.
-                                .heightIn(min = 120.dp)
+                                .heightIn(min = 160.dp * LocalDensity.current.fontScale)
                                 .clip(RoundedCornerShape(12.dp))
                                 .clickable(enabled = dayNum != 0L) { countdownUnit = countdownUnit.next() },
                         ) {
-                            if (dayNum == 0L) {
+                            FancyText(
+                                    text = if (elapsedBasis) stringResource(R.string.count_basis_elapsed) else "",
+                                    autoColor = accent,
+                                    settings = effFontSettings,
+                                    style = MiuixTheme.textStyles.body1,
+                                    applyScale = false,
+                                )
+                            Box(
+                                modifier = Modifier.heightIn(min = 132.dp * LocalDensity.current.fontScale),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            if (dayNum == 0L && !elapsedBasis) {
                                 FancyText(
                                     text = stringResource(R.string.countdown_today),
                                     autoColor = accent,
@@ -802,15 +812,16 @@ fun EventDetailPage(
                                 )
                             } else if (countdownUnit != CountdownUnit.DAYS) {
                                 FancyText(
-                                    text = DateUtils.countdownValue(event, countdownUnit),
+                                    text = DateUtils.formatCountSpan(java.time.LocalDate.ofEpochDay(countDay), countdownUnit),
                                     autoColor = accent,
                                     settings = effFontSettings,
                                     style = MiuixTheme.textStyles.title2,
+                                    fontSize = 40.sp,
                                     defaultWeight = FontWeight.Bold,
                                     applyScale = false,
                                 )
                                 FancyText(
-                                    text = stringResource(
+                                    text = if (elapsedBasis) "" else stringResource(
                                         if (isPast) R.string.countdown_before else R.string.countdown_after,
                                     ),
                                     autoColor = accent,
@@ -832,13 +843,16 @@ fun EventDetailPage(
                                 )
                                 FancyText(
                                     text = stringResource(
-                                        if (isPast) R.string.countdown_days_before else R.string.countdown_days_after,
+                                        if (elapsedBasis) R.string.count_basis_days
+                                        else if (isPast) R.string.countdown_days_before else R.string.countdown_days_after,
                                     ),
                                     autoColor = accent,
                                     settings = effFontSettings,
                                     style = MiuixTheme.textStyles.body1,
                                     applyScale = false,
                                 )
+                            }
+                            }
                             }
                         }
                         Spacer(Modifier.height(30.dp))
@@ -851,7 +865,7 @@ fun EventDetailPage(
                         )
                         Spacer(Modifier.height(16.dp))
                         FancyText(
-                            text = stringResource(R.string.event_detail_target_date),
+                            text = stringResource(if (elapsedBasis) R.string.count_basis_start_date else R.string.event_detail_target_date),
                             autoColor = onCardSummary,
                             settings = effFontSettings,
                             style = MiuixTheme.textStyles.footnote2,

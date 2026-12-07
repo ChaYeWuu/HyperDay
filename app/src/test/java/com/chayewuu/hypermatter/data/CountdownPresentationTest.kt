@@ -62,6 +62,20 @@ class CountdownPresentationTest {
         assertNull(DateUtils.anniversaryElapsedDays(event(now.minusDays(1)), now))
     }
 
+    @Test fun anniversaryDefaultUsesAnchorWithoutChangingRecurrence() {
+        val start = LocalDate.of(2020, 12, 21)
+        val anniversary = event(start).copy(category = CategoryStore.ID_ANNIVERSARY)
+        assertEquals(true, DateUtils.usesElapsedAnniversary(anniversary, now))
+        assertEquals(false, DateUtils.usesElapsedAnniversary(anniversary, start.minusDays(1)))
+        assertEquals(false, DateUtils.usesElapsedAnniversary(event(start), now))
+        assertEquals("2177", DateUtils.formatCountSpan(start, CountdownUnit.DAYS, now))
+        assertEquals("311周0天", DateUtils.formatCountSpan(start, CountdownUnit.WEEKS, now))
+        assertEquals("71个月16天", DateUtils.formatCountSpan(start, CountdownUnit.MONTHS, now))
+        assertEquals("14", DateUtils.countdownValue(anniversary, CountdownUnit.DAYS, now))
+        val future = anniversary.copy(epochDay = now.plusYears(2).toEpochDay())
+        assertEquals(future.epochDay, DateUtils.presentationEpochDay(future, false, now))
+    }
+
     @Test fun birthdayShowsZodiacBeforeAge() {
         val birth = LocalDate.of(2004, 11, 4)
         val event = event(birth).copy(

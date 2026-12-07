@@ -68,6 +68,8 @@ import com.chayewuu.hypermatter.widget.DayDirection
 import com.chayewuu.hypermatter.widget.MinimalWidget
 import com.chayewuu.hypermatter.widget.MinimalWidgetConfigActivity
 import com.chayewuu.hypermatter.widget.WidgetPrefs
+import com.chayewuu.hypermatter.widget.WidgetCountMode
+import com.chayewuu.hypermatter.widget.widgetCount
 import com.chayewuu.hypermatter.widget.dayDirection
 import com.chayewuu.hypermatter.widget.eventDateLine
 import com.chayewuu.hypermatter.widget.listRowDateLine
@@ -309,14 +311,12 @@ fun WidgetPage(
                                             R.string.widget_page_card_instance,
                                             appWidgetId,
                                         ),
-                                        summary = if (boundTitle != null) {
-                                            stringResource(
-                                                R.string.widget_page_bound_event,
-                                                boundTitle,
-                                            )
-                                        } else {
-                                            stringResource(R.string.widget_page_bound_auto)
-                                        },
+                                        summary = stringResource(
+                                            R.string.widget_count_instance_summary,
+                                            if (boundTitle != null) stringResource(R.string.widget_page_bound_event, boundTitle)
+                                            else stringResource(R.string.widget_page_bound_auto),
+                                            stringResource(countModeLabel(WidgetPrefs.getCountMode(context, appWidgetId))),
+                                        ),
                                         onClick = {
                                             configLauncher.launch(
                                                 Intent(
@@ -342,14 +342,12 @@ fun WidgetPage(
                                             R.string.widget_page_minimal_instance,
                                             appWidgetId,
                                         ),
-                                        summary = if (boundTitle != null) {
-                                            stringResource(
-                                                R.string.widget_page_bound_event,
-                                                boundTitle,
-                                            )
-                                        } else {
-                                            stringResource(R.string.widget_page_bound_auto)
-                                        },
+                                        summary = stringResource(
+                                            R.string.widget_count_instance_summary,
+                                            if (boundTitle != null) stringResource(R.string.widget_page_bound_event, boundTitle)
+                                            else stringResource(R.string.widget_page_bound_auto),
+                                            stringResource(countModeLabel(WidgetPrefs.getCountMode(context, appWidgetId))),
+                                        ),
                                         onClick = {
                                             configLauncher.launch(
                                                 Intent(
@@ -434,6 +432,12 @@ fun WidgetPage(
             }
         }
     }
+}
+
+private fun countModeLabel(mode: WidgetCountMode): Int = when (mode) {
+    WidgetCountMode.FOLLOW_EVENT -> R.string.widget_count_follow
+    WidgetCountMode.NEXT_OCCURRENCE -> R.string.widget_count_next
+    WidgetCountMode.ELAPSED -> R.string.widget_count_elapsed
 }
 
 /** The pinned event if it still exists, else the auto pick. */
@@ -559,7 +563,8 @@ private fun CenteredDayNumber(
             modifier = modifier,
         )
     } else {
-        val direction = dayDirection(DateUtils.dayDifference(event))
+        val count = widgetCount(event)
+        val direction = dayDirection(count.difference)
         Row(
             modifier = modifier,
             verticalAlignment = Alignment.Bottom,
@@ -568,7 +573,7 @@ private fun CenteredDayNumber(
                 text = if (direction == DayDirection.TODAY) {
                     stringResource(R.string.widget_today)
                 } else {
-                    DateUtils.dayNumber(event).toString()
+                    count.days.toString()
                 },
                 color = MiuixTheme.colorScheme.primary,
                 fontSize = 42.sp,
@@ -580,7 +585,7 @@ private fun CenteredDayNumber(
                         if (direction == DayDirection.AFTER) {
                             R.string.widget_days_after
                         } else {
-                            R.string.widget_days_before
+                            if (count.elapsed) R.string.widget_count_days_elapsed else R.string.widget_days_before
                         },
                     ),
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -645,6 +650,8 @@ private fun PreviewHeader(event: CountdownEvent?) {
         Text(
             text = if (event == null) {
                 stringResource(R.string.widget_empty_hint)
+            } else if (widgetCount(event).elapsed) {
+                stringResource(R.string.widget_count_start_date, DateUtils.formatTargetDate(event, event.epochDay))
             } else {
                 eventDateLine(event)
             },
@@ -771,9 +778,11 @@ private fun MinimalWidgetPreview(
                 .fillMaxSize()
                 .padding(horizontal = 14.dp, vertical = 8.dp),
         ) {
-            // Top row: tag pill (left) + today's date (right).
+            // Mirrors the per-event default used by the real minimal widget.
             Row(verticalAlignment = Alignment.CenterVertically) {
-                WidgetTagPill(event)
+                if (event != null && widgetCount(event).elapsed) {
+                    Pill(text = stringResource(R.string.widget_count_elapsed_tag))
+                } else WidgetTagPill(event)
                 Spacer(Modifier.weight(1f))
                 TodayLabel()
             }
@@ -799,7 +808,7 @@ private fun MinimalWidgetPreview(
                         .padding(end = 8.dp),
                 )
                 Text(
-                    text = event?.let { DateUtils.dayNumber(it).toString() } ?: "--",
+                    text = event?.let { widgetCount(it).days.toString() } ?: "--",
                     color = MiuixTheme.colorScheme.primary,
                     fontSize = 24.sp,
                     fontWeight = FontWeight.Bold,

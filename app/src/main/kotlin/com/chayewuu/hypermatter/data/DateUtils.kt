@@ -318,6 +318,11 @@ object DateUtils {
         now: LocalDate = today(),
     ): String {
         val target = effectiveDate(event, now)
+        return formatCountSpan(target, unit, now)
+    }
+
+    /** Format any count target without changing recurrence or the original anchor. */
+    fun formatCountSpan(target: LocalDate, unit: CountdownUnit, now: LocalDate = today()): String {
         val start = minOf(now, target)
         val end = maxOf(now, target)
         val days = ChronoUnit.DAYS.between(start, end)
@@ -331,6 +336,15 @@ object DateUtils {
             }
         }
     }
+
+    /** Anniversaries count from their actual start by default, but not before it begins. */
+    fun usesElapsedAnniversary(event: CountdownEvent, now: LocalDate = today()): Boolean =
+        event.category == CategoryStore.ID_ANNIVERSARY && event.epochDay <= now.toEpochDay()
+
+    fun presentationEpochDay(event: CountdownEvent, elapsed: Boolean, now: LocalDate = today()): Long =
+        if (elapsed || (event.category == CategoryStore.ID_ANNIVERSARY && event.epochDay > now.toEpochDay())) {
+            event.epochDay
+        } else effectiveDate(event, now).toEpochDay()
 
     /** Cumulative elapsed time is independent of the next annual occurrence. */
     fun anniversaryElapsedDays(event: CountdownEvent, now: LocalDate = today()): Long? {

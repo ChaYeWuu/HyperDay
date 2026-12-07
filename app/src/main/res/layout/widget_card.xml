@@ -3,10 +3,10 @@
      activity (falling back to the legacy global default for old unbound
      instances, then auto). No 距离 tag: the big number's unit says
      天后 / 天前, or the number is replaced by 今天.
-     Content is centered in the host's drawable area with symmetric 16dp
-     padding. The launcher owns the cell extents; a 2x2 target cell is
-     square on the usual grid, but this layout does not pretend to force a
-     square when the host reports/resizes a different rectangle. -->
+     The provider reads host-reported content sizes and applies symmetric
+     padding to the longer root axis, so this inner card stays square even
+     on a rectangular 2x2 grid. Host default padding is already excluded
+     from those options and must not be subtracted a second time. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"

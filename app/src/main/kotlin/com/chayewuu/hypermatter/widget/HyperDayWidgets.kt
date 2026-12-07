@@ -6,8 +6,14 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
+import android.util.SizeF
 import android.widget.RemoteViews
+import com.chayewuu.hypermatter.data.CategoryStore
+import java.time.LocalDate
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import com.chayewuu.hypermatter.MainActivity
 import com.chayewuu.hypermatter.R
 import com.chayewuu.hypermatter.data.CountdownEvent
@@ -93,6 +99,7 @@ object WidgetPrefs {
     private const val PREFS = "hypermatter_widgets"
     private const val KEY_SINGLE_EVENT = "single_event_id"
     private const val KEY_INSTANCE_PREFIX = "widget_event_"
+    private const val KEY_COUNT_MODE_PREFIX = "widget_count_mode_"
 
     /** Explicit "auto" marker: distinct from "never configured". */
     internal const val BINDING_AUTO = "__auto__"
@@ -121,7 +128,19 @@ object WidgetPrefs {
 
     /** Remove an instance binding when its widget is deleted. */
     fun clearInstanceBinding(context: Context, appWidgetId: Int) {
-        prefs(context).edit().remove(KEY_INSTANCE_PREFIX + appWidgetId).apply()
+        prefs(context).edit()
+            .remove(KEY_INSTANCE_PREFIX + appWidgetId)
+            .remove(KEY_COUNT_MODE_PREFIX + appWidgetId)
+            .apply()
+    }
+
+    fun getCountMode(context: Context, appWidgetId: Int): WidgetCountMode =
+        WidgetCountMode.entries.firstOrNull {
+            it.storageKey == prefs(context).getString(KEY_COUNT_MODE_PREFIX + appWidgetId, null)
+        } ?: WidgetCountMode.FOLLOW_EVENT
+
+    fun setCountMode(context: Context, appWidgetId: Int, mode: WidgetCountMode) {
+        prefs(context).edit().putString(KEY_COUNT_MODE_PREFIX + appWidgetId, mode.storageKey).apply()
     }
 
     /** Card: unbound instances fall back to the legacy global id. */
@@ -146,6 +165,38 @@ object WidgetPrefs {
             null, BINDING_AUTO -> null
             else -> instanceValue
         }
+}
+
+/** Stored independently from the chosen event, including for auto-bound widgets. */
+enum class WidgetCountMode(val storageKey: String) {
+    FOLLOW_EVENT("event_default"), NEXT_OCCURRENCE("next"), ELAPSED("elapsed");
+}
+
+internal data class WidgetCount(
+    val days: Long,
+    val elapsed: Boolean,
+    val difference: Long,
+)
+
+internal fun widgetCount(
+    event: CountdownEvent,
+    mode: WidgetCountMode = WidgetCountMode.FOLLOW_EVENT,
+    now: LocalDate = LocalDate.now(),
+): WidgetCount {
+    val elapsed = when (mode) {
+        WidgetCountMode.FOLLOW_EVENT -> event.category == CategoryStore.ID_ANNIVERSARY &&
+            event.epochDay <= now.toEpochDay()
+        WidgetCountMode.NEXT_OCCURRENCE -> false
+        WidgetCountMode.ELAPSED -> true
+    }
+    // Future starts are not accumulated elapsed time yet: show remaining days
+    // to the real anchor, never a negative "已过" or an earlier recurrence.
+    val futureAnniversaryStart = event.category == CategoryStore.ID_ANNIVERSARY &&
+        event.epochDay > now.toEpochDay()
+    val target = if (elapsed || futureAnniversaryStart) event.epochDay
+        else DateUtils.effectiveDate(event, now).toEpochDay()
+    val difference = target - now.toEpochDay()
+    return WidgetCount(abs(difference), elapsed && difference <= 0L, difference)
 }
 
 /** Direction of the day count shown by the card widget. */
@@ -273,9 +324,16 @@ internal fun updateCardWidget(
         views.setTextViewText(R.id.widget_days_unit, "")
         views.setOnClickPendingIntent(R.id.widget_root, openApp(context, 1000 + appWidgetId))
     } else {
+        val count = widgetCount(event, WidgetPrefs.getCountMode(context, appWidgetId))
         views.setTextViewText(R.id.widget_title, event.title)
-        views.setTextViewText(R.id.widget_date, eventDateLine(event))
-        when (dayDirection(DateUtils.dayDifference(event))) {
+        views.setTextViewText(
+            R.id.widget_date,
+            if (count.elapsed) context.getString(
+                R.string.widget_count_start_date,
+                DateUtils.formatTargetDate(event, event.epochDay),
+            ) else eventDateLine(event),
+        )
+        when (dayDirection(count.difference)) {
             DayDirection.TODAY -> {
                 views.setTextViewText(R.id.widget_days, context.getString(R.string.widget_today))
                 views.setTextViewText(R.id.widget_days_unit, "")
@@ -283,7 +341,7 @@ internal fun updateCardWidget(
             DayDirection.AFTER -> {
                 views.setTextViewText(
                     R.id.widget_days,
-                    DateUtils.dayNumber(event).toString(),
+                    count.days.toString(),
                 )
                 views.setTextViewText(
                     R.id.widget_days_unit,
@@ -293,17 +351,67 @@ internal fun updateCardWidget(
             DayDirection.BEFORE -> {
                 views.setTextViewText(
                     R.id.widget_days,
-                    DateUtils.dayNumber(event).toString(),
+                    count.days.toString(),
                 )
                 views.setTextViewText(
                     R.id.widget_days_unit,
-                    context.getString(R.string.widget_days_before),
+                    context.getString(
+                        if (count.elapsed) R.string.widget_count_days_elapsed else R.string.widget_days_before,
+                    ),
                 )
             }
         }
         views.setOnClickPendingIntent(R.id.widget_root, openEvent(context, event.id))
     }
-    manager.updateAppWidget(appWidgetId, views)
+    manager.updateAppWidget(appWidgetId, squareCardViews(context, manager.getAppWidgetOptions(appWidgetId), views))
+}
+
+/** Insets in host-content dp, not guessed launcher grid dimensions. */
+internal data class SquareCardInsets(val horizontal: Float, val vertical: Float, val side: Float)
+
+internal fun squareCardInsets(width: Float, height: Float): SquareCardInsets {
+    val w = width.takeIf { it.isFinite() && it > 0f } ?: 0f
+    val h = height.takeIf { it.isFinite() && it > 0f } ?: 0f
+    val side = minOf(w, h)
+    return SquareCardInsets((w - side) / 2f, (h - side) / 2f, side)
+}
+
+private fun squareCardViews(context: Context, options: Bundle, base: RemoteViews): RemoteViews {
+    fun atSize(width: Float, height: Float): RemoteViews {
+        val insets = squareCardInsets(width, height)
+        val density = context.resources.displayMetrics.density
+        val views = base.clone()
+        val horizontal = (insets.horizontal * density).roundToInt()
+        val vertical = (insets.vertical * density).roundToInt()
+        views.setViewPadding(R.id.widget_root, horizontal, vertical, horizontal, vertical)
+        if (insets.side in 1f..149f) {
+            val padding = (8f * density).roundToInt()
+            views.setViewPadding(R.id.widget_card_box, padding, padding, padding, padding)
+            views.setTextViewTextSize(R.id.widget_title, android.util.TypedValue.COMPLEX_UNIT_SP, 15f)
+            views.setTextViewTextSize(R.id.widget_days, android.util.TypedValue.COMPLEX_UNIT_SP, 32f)
+            views.setTextViewTextSize(R.id.widget_date, android.util.TypedValue.COMPLEX_UNIT_SP, 10f)
+        }
+        return views
+    }
+    if (Build.VERSION.SDK_INT >= 31) {
+        @Suppress("DEPRECATION")
+        val sizes = options.getParcelableArrayList<SizeF>(AppWidgetManager.OPTION_APPWIDGET_SIZES)
+            ?.filter { it.width.isFinite() && it.height.isFinite() && it.width > 0f && it.height > 0f }
+            ?.distinct()
+        if (!sizes.isNullOrEmpty()) {
+            // System responsive RemoteViews choose an exact host size at runtime.
+            return RemoteViews(sizes.take(16).associateWith { atSize(it.width, it.height) })
+        }
+    }
+    val minWidth = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH).toFloat()
+    val maxWidth = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH).toFloat()
+    val minHeight = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT).toFloat()
+    val maxHeight = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT).toFloat()
+    if (minWidth > 0f && maxWidth > 0f && minHeight > 0f && maxHeight > 0f) {
+        return RemoteViews(atSize(maxWidth, minHeight), atSize(minWidth, maxHeight))
+    }
+    // Some launchers omit the ranges until their first options-changed event.
+    return if (minWidth > 0f && minHeight > 0f) atSize(minWidth, minHeight) else base
 }
 
 // ---------------------------------------------------------------------------
@@ -452,12 +560,14 @@ internal fun updateMinimalWidget(
         views.setTextViewText(R.id.widget_days_unit, "")
         views.setOnClickPendingIntent(R.id.widget_root, openApp(context, 3000 + appWidgetId))
     } else {
+        val count = widgetCount(event, WidgetPrefs.getCountMode(context, appWidgetId))
         views.setTextViewText(
             R.id.widget_tag,
-            if (DateUtils.isPastEvent(event)) "过去" else "距离",
+            if (count.elapsed) context.getString(R.string.widget_count_elapsed_tag)
+            else if (count.difference < 0) "过去" else "距离",
         )
         views.setTextViewText(R.id.widget_title, event.title)
-        views.setTextViewText(R.id.widget_days, DateUtils.dayNumber(event).toString())
+        views.setTextViewText(R.id.widget_days, count.days.toString())
         views.setTextViewText(R.id.widget_days_unit, "天")
         views.setOnClickPendingIntent(R.id.widget_root, openEvent(context, event.id))
     }
