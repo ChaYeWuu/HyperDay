@@ -1,0 +1,10 @@
+<resources>
+    <string name="countdown_today">今天</string>
+    <string name="countdown_days_after">天后</string>
+    <string name="countdown_days_before">天前</string>
+    <string name="countdown_after">后</string>
+    <string name="countdown_before">前</string>
+    <string name="countdown_status_future">倒数</string>
+    <string name="countdown_status_past">正数</string>
+    <string name="countdown_status_today">今日</string>
+</resources>

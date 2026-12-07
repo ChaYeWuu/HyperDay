@@ -29,6 +29,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -464,13 +465,15 @@ fun EventDetailPage(
     val onCardSummary =
         if (wallpaperConfigured) onCard.copy(alpha = 0.78f)
         else MiuixTheme.colorScheme.onSurfaceVariantSummary
-    val accent =
-        if (wallpaperConfigured) onCard
-        else MiuixTheme.colorScheme.onSurface
+    val accent = when {
+        wallpaperConfigured -> onCard // Keep wallpaper/material contrast and user overrides.
+        isPast -> MiuixTheme.colorScheme.onSurface
+        else -> MiuixTheme.colorScheme.primary
+    }
     val pillFg = when {
         wallpaperConfigured -> onCard
         isPast -> MiuixTheme.colorScheme.onSurfaceVariantSummary
-        else -> MiuixTheme.colorScheme.onSurface
+        else -> MiuixTheme.colorScheme.primary
     }
     // Elements directly on the background (back arrow, button labels) share
     // the same color in wallpaper mode; solid mode keeps the summary tone.
@@ -725,7 +728,7 @@ fun EventDetailPage(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                        // Status pill: upcoming vs past
+                        // Short status, not another copy of the day count.
                         Box(
                             modifier = Modifier
                                 .clip(CircleShape)
@@ -733,7 +736,13 @@ fun EventDetailPage(
                                 .padding(horizontal = 14.dp, vertical = 5.dp),
                         ) {
                             FancyText(
-                                text = if (isPast) "已经过去" else "即将到来",
+                                text = stringResource(
+                                    when {
+                                        dayNum == 0L -> R.string.countdown_status_today
+                                        isPast -> R.string.countdown_status_past
+                                        else -> R.string.countdown_status_future
+                                    },
+                                ),
                                 autoColor = pillFg,
                                 settings = effFontSettings,
                                 style = MiuixTheme.textStyles.footnote1,
@@ -768,23 +777,26 @@ fun EventDetailPage(
                             )
                         }
                         Spacer(Modifier.height(26.dp))
-                        FancyText(
-                            text = DateUtils.describe(event),
-                            autoColor = onCardSummary,
-                            settings = effFontSettings,
-                            style = MiuixTheme.textStyles.subtitle,
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Row(
-                            verticalAlignment = Alignment.Bottom,
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
                             modifier = Modifier
-                                // Fixed height: switching between 88sp 天数 and
-                                // 36sp 年月天 keeps the card shape unchanged.
-                                .height(120.dp)
+                                // Keep the focal block stable, but allow larger
+                                // system fonts and converted spans to grow.
+                                .heightIn(min = 120.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .clickable { showPeriod = !showPeriod },
+                                .clickable(enabled = dayNum != 0L) { showPeriod = !showPeriod },
                         ) {
-                            if (showPeriod) {
+                            if (dayNum == 0L) {
+                                FancyText(
+                                    text = stringResource(R.string.countdown_today),
+                                    autoColor = accent,
+                                    settings = effFontSettings,
+                                    fontSize = 48.sp,
+                                    defaultWeight = FontWeight.Bold,
+                                    applyScale = false,
+                                )
+                            } else if (showPeriod) {
                                 // 年月天 conversion (e.g. 400 天 ↔ 1年1月5天).
                                 FancyText(
                                     text = DateUtils.periodSpan(event),
@@ -792,6 +804,15 @@ fun EventDetailPage(
                                     settings = effFontSettings,
                                     fontSize = 36.sp,
                                     defaultWeight = FontWeight.Bold,
+                                    applyScale = false,
+                                )
+                                FancyText(
+                                    text = stringResource(
+                                        if (isPast) R.string.countdown_before else R.string.countdown_after,
+                                    ),
+                                    autoColor = accent,
+                                    settings = effFontSettings,
+                                    style = MiuixTheme.textStyles.body1,
                                     applyScale = false,
                                 )
                             } else {
@@ -806,13 +827,13 @@ fun EventDetailPage(
                                     defaultWeight = FontWeight.Bold,
                                     applyScale = false,
                                 )
-                                Spacer(Modifier.width(6.dp))
                                 FancyText(
-                                    text = "天",
+                                    text = stringResource(
+                                        if (isPast) R.string.countdown_days_before else R.string.countdown_days_after,
+                                    ),
                                     autoColor = accent,
                                     settings = effFontSettings,
-                                    fontSize = 20.sp,
-                                    modifier = Modifier.padding(bottom = 18.dp),
+                                    style = MiuixTheme.textStyles.body1,
                                     applyScale = false,
                                 )
                             }

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -34,10 +35,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.chayewuu.hypermatter.R
 import com.chayewuu.hypermatter.data.CategoryStore
 import com.chayewuu.hypermatter.data.CountdownEvent
 import com.chayewuu.hypermatter.data.DateUtils
@@ -370,9 +373,12 @@ private fun EventCard(
     // Tap the day number to toggle 天数 ↔ 年月天 conversion.
     var showPeriod by remember { mutableStateOf(false) }
     val dayColor = if (isPast)
-        MiuixTheme.colorScheme.onSurfaceVariantSummary
+        MiuixTheme.colorScheme.onSurface
     else
         MiuixTheme.colorScheme.primary
+    val direction = stringResource(
+        if (isPast) R.string.countdown_days_before else R.string.countdown_days_after,
+    )
 
     Box(modifier = modifier) {
         LiquidGlassCard(
@@ -389,7 +395,7 @@ private fun EventCard(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // Left: title + category pill + date + note + countdown description
+                // Left describes the event; the right owns its countdown.
                 Column(
                     modifier = Modifier.weight(1f),
                 ) {
@@ -431,49 +437,46 @@ private fun EventCard(
                             style = MiuixTheme.textStyles.body2,
                         )
                     }
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = DateUtils.describe(event),
-                        color = if (isPast)
-                            MiuixTheme.colorScheme.onSurfaceVariantSummary
-                        else
-                            MiuixTheme.colorScheme.primary,
-                        style = MiuixTheme.textStyles.subtitle,
-                    )
                 }
 
-                // Right: big day number. Tap toggles the 天数 ↔ 年月天
-                // conversion (e.g. 400 天 ↔ 1年1月5天).
-                Row(
-                    verticalAlignment = Alignment.Bottom,
+                // One numeric focal point, with direction readable even
+                // outside its group. Keep the existing tap-to-convert action.
+                Column(
+                    horizontalAlignment = Alignment.End,
                     modifier = Modifier
+                        .widthIn(max = 160.dp)
+                        .padding(start = 12.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .clickable {
+                        .clickable(enabled = dayNum != 0L) {
                             view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                             showPeriod = !showPeriod
                         }
                         .padding(horizontal = 4.dp, vertical = 2.dp),
                 ) {
-                    if (showPeriod) {
+                    Text(
+                        text = when {
+                            dayNum == 0L -> stringResource(R.string.countdown_today)
+                            showPeriod -> DateUtils.periodSpan(event)
+                            else -> dayNum.toString()
+                        },
+                        color = dayColor,
+                        // Preserve the existing large-number scale; words and
+                        // converted spans use the theme's smaller title role.
+                        style = MiuixTheme.textStyles.title2,
+                        fontSize = if (dayNum != 0L && !showPeriod) 36.sp
+                            else MiuixTheme.textStyles.title2.fontSize,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.End,
+                    )
+                    if (dayNum != 0L) {
                         Text(
-                            text = DateUtils.periodSpan(event),
+                            text = if (showPeriod) {
+                                stringResource(
+                                    if (isPast) R.string.countdown_before else R.string.countdown_after,
+                                )
+                            } else direction,
                             color = dayColor,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                        )
-                    } else {
-                        Text(
-                            text = dayNum.toString(),
-                            color = dayColor,
-                            fontSize = 36.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            text = "天",
-                            color = dayColor,
-                            fontSize = 14.sp,
+                            style = MiuixTheme.textStyles.footnote1,
                         )
                     }
                 }
