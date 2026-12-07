@@ -59,9 +59,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.layer.drawLayer
-import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -479,10 +479,12 @@ fun EventDetailPage(
     val fontColorCustom = effFontSettings.hasExplicitTextColor
     val actionColor = effFontSettings.resolvedTextColor(bgTextColor)
 
-    // Record the actual background + card, NOT a second Canvas implementation.
-    // The export layer wraps both siblings, so glass still samples only the
-    // background backdrop (never the card itself). Chrome is outside this layer.
-    val shareLayer = rememberGraphicsLayer()
+    // Read final window pixels instead of wrapping the live backdrop tree in
+    // another recording layer. Export must never alter the glass render path.
+    val view = LocalView.current
+    val activity = context.findActivity()
+    var shareBounds by remember { mutableStateOf<Rect?>(null) }
+    var hideShareChrome by remember { mutableStateOf(false) }
     var shareInProgress by remember { mutableStateOf(false) }
     val wallpaperAlpha by animateFloatAsState(
         targetValue = if (hasWallpaper) 1f else 0f,
@@ -503,7 +505,8 @@ fun EventDetailPage(
         // A prewarmed thumbnail is for the first frame only. Do not export
         // it (or the black shell / a half-faded wallpaper) on a rapid tap.
         val fullWallpaper = event.wallpaperUri?.let { wallpaperCache.get(it) }
-        if (shareLayer.size.width <= 0 || shareLayer.size.height <= 0 ||
+        val bounds = shareBounds
+        if (bounds == null || bounds.width <= 0f || bounds.height <= 0f ||
             (wallpaperConfigured &&
                 (fullWallpaper == null || wallpaper !== fullWallpaper ||
                     wallpaperAlpha < 0.999f || modeProgress < 0.999f)) ||
@@ -516,9 +519,17 @@ fun EventDetailPage(
         scope.launch {
             var bitmap: Bitmap? = null
             try {
-                // toImageBitmap uses the hardware rendering path, preserving
-                // RenderEffect, Miuix texture blur and liquid-glass effects.
-                val snapshot = shareLayer.toImageBitmap().asAndroidBitmap()
+                check(android.os.Build.VERSION.SDK_INT >= 26) { "分享图片需要 Android 8.0 或更高版本" }
+                val window = checkNotNull(activity?.window) { "无法读取当前窗口" }
+                hideShareChrome = true
+                // Wait for the chrome-free frame to be committed, not merely
+                // composed, before PixelCopy reads the window's render buffer.
+                view.awaitCommittedFrame()
+                val snapshot = try {
+                    copyWindowBitmap(window, bounds)
+                } finally {
+                    hideShareChrome = false
+                }
                 val shareBitmap = try {
                     withContext(Dispatchers.Default) {
                         createShareBitmap(
@@ -560,6 +571,7 @@ fun EventDetailPage(
             } catch (e: Exception) {
                 showFeedback(context.getString(R.string.share_failed, e.message.orEmpty()))
             } finally {
+                hideShareChrome = false
                 bitmap?.recycle()
                 shareInProgress = false
             }
@@ -593,6 +605,7 @@ fun EventDetailPage(
             )
         },
         topBar = {
+            Box(Modifier.graphicsLayer { alpha = if (hideShareChrome) 0f else 1f }) {
             Crossfade(
                 targetState = wallpaperConfigured,
                 animationSpec = tween(350),
@@ -639,6 +652,7 @@ fun EventDetailPage(
                         )
                     }
                 }
+            }
             }
         },
     ) { paddingValues ->
@@ -950,15 +964,7 @@ fun EventDetailPage(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .drawWithContent {
-                        shareLayer.record {
-                            // Scaffold's surface is outside this subtree.
-                            // Paint it here too so solid-mode exports are opaque.
-                            drawRect(pageColor)
-                            this@drawWithContent.drawContent()
-                        }
-                        drawLayer(shareLayer)
-                    },
+                    .onGloballyPositioned { shareBounds = it.boundsInWindow() },
             ) {
                 if (showingWallpaperLayer) {
                     // Keep the same viewport and effect chain for screen and
@@ -1003,7 +1009,9 @@ fun EventDetailPage(
                 }
                 content()
             }
-            actions()
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (hideShareChrome) 0f else 1f }) {
+                actions()
+            }
 
             // Custom window-dim scrim for the customize-background dialog.
             // The dialog's built-in enableWindowDim scrim can only snap on

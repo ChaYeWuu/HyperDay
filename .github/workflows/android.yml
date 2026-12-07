@@ -31,6 +31,11 @@ jobs:
         run: sdkmanager 'platforms;android-37.0' 'build-tools;37.0.0'
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
+      - name: Keep test APK signing key across builds
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: ${{ runner.os }}-android-debug-key-v1
       - name: Run regression tests
         run: bash ./gradlew :app:testDebugUnitTest --stacktrace
       - name: Build arm64 debug APK
