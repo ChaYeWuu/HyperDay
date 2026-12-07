@@ -960,54 +960,48 @@ fun EventDetailPage(
                         drawLayer(shareLayer)
                     },
             ) {
-            if (showingWallpaperLayer) {
-                // Custom gallery wallpaper: fills the whole scaffold —
-                // including behind the transparent top bar — blurred at the
-                // user-chosen radius with an adjustable dark scrim. While the
-                // bitmap is still decoding this layer renders the black shell
-                // only (no flash of the solid canvas). Fade in/out rides
-                // modeProgress; a fresh decode additionally fades via
-                // wallpaperAlpha over the fading-in layer.
-                val layerAlpha = modeProgress * (if (hasWallpaper) wallpaperAlpha else 1f)
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .then(
-                            if (cardBackdrop != null)
-                                Modifier.layerBackdrop(cardBackdrop)
-                            else
-                                Modifier
-                        )
-                        .then(
-                            if (liquidBackdrop != null)
-                                Modifier.liquidLayerBackdrop(liquidBackdrop)
-                            else
-                                Modifier
-                        ),
-                ) {
-                    if (displayWallpaper != null) {
-                        Image(
-                            bitmap = displayWallpaper.bitmap,
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .blur(effBgBlur.dp)
-                                .graphicsLayer { alpha = layerAlpha },
-                        )
-                        // Dark scrim for text readability over any photo.
-                        if (effBgDim > 0.01f) {
-                            Box(
+                if (showingWallpaperLayer) {
+                    // Keep the same viewport and effect chain for screen and
+                    // export. Only the background is a glass sampling source.
+                    val layerAlpha = modeProgress * (if (hasWallpaper) wallpaperAlpha else 1f)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .then(
+                                if (cardBackdrop != null)
+                                    Modifier.layerBackdrop(cardBackdrop)
+                                else
+                                    Modifier
+                            )
+                            .then(
+                                if (liquidBackdrop != null)
+                                    Modifier.liquidLayerBackdrop(liquidBackdrop)
+                                else
+                                    Modifier
+                            ),
+                    ) {
+                        if (displayWallpaper != null) {
+                            Image(
+                                bitmap = displayWallpaper.bitmap,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .graphicsLayer { alpha = layerAlpha }
-                                    .background(Color.Black.copy(alpha = effBgDim)),
+                                    .blur(effBgBlur.dp)
+                                    .graphicsLayer { alpha = layerAlpha },
                             )
+                            if (effBgDim > 0.01f) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .graphicsLayer { alpha = layerAlpha }
+                                        .background(Color.Black.copy(alpha = effBgDim)),
+                                )
+                            }
                         }
                     }
                 }
-            }
-            content()
+                content()
             }
             actions()
 
