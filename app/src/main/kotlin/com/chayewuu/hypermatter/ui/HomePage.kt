@@ -18,8 +18,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.ui.platform.LocalDensity
 import java.time.LocalDate
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -467,10 +465,10 @@ private fun EventCard(
                     horizontalAlignment = Alignment.End,
                     verticalArrangement = Arrangement.Center,
                     modifier = Modifier
-                        .heightIn(min = 96.dp * LocalDensity.current.fontScale)
-                        // Restore the original content-sized width instead of a
-                        // fixed fraction. Converted spans stay on a single line.
-                        .widthIn(max = 160.dp)
+                        // Content-sized: the old 96dp floor (plus a reserved
+                        // 52dp number slot) inflated every card and left the
+                        // short left column floating in empty space.
+                        .widthIn(max = 168.dp)
                         .padding(start = 12.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .combinedClickable(
@@ -491,49 +489,62 @@ private fun EventCard(
                         )
                         .padding(horizontal = 4.dp, vertical = 2.dp),
                 ) {
-                    if (canShowElapsed) {
-                        Text(
-                            text = stringResource(if (elapsedBasis) R.string.count_basis_already else R.string.count_basis_next),
-                            color = dayColor,
-                            style = MiuixTheme.textStyles.footnote1,
-                        )
-                    }
-                    Box(
-                        modifier = Modifier.heightIn(min = 52.dp * LocalDensity.current.fontScale),
-                        contentAlignment = Alignment.CenterEnd,
-                    ) {
+                    // Label, number and unit share one baseline inside a single
+                    // line: the right block only needs the height of the big
+                    // number, so the card no longer stretches past the left
+                    // column and leave an empty gap beneath it.
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        if (canShowElapsed) {
+                            Text(
+                                text = stringResource(if (elapsedBasis) R.string.count_basis_already else R.string.count_basis_next),
+                                color = dayColor,
+                                style = MiuixTheme.textStyles.footnote1,
+                                maxLines = 1,
+                                modifier = Modifier
+                                    .alignByBaseline()
+                                    .padding(end = 4.dp),
+                            )
+                        }
                         Text(
                             text = when {
                                 dayNum == 0L && !elapsedBasis -> stringResource(R.string.countdown_today)
                                 else -> DateUtils.formatCountSpan(LocalDate.ofEpochDay(effectiveDay), countdownUnit)
                             },
                             color = dayColor,
-                            // Preserve the existing large-number scale; words and
-                            // converted spans use the theme's smaller title role.
                             style = MiuixTheme.textStyles.title2,
                             autoSize = TextAutoSize.StepBased(
                                 minFontSize = 14.sp,
                                 maxFontSize = if (countdownUnit == CountdownUnit.DAYS && dayNum != 0L) 36.sp
-                                    else MiuixTheme.textStyles.title2.fontSize,
+                                    else 34.sp,
                             ),
                             maxLines = 1,
                             softWrap = false,
                             fontWeight = FontWeight.Bold,
                             textAlign = TextAlign.End,
+                            modifier = Modifier
+                                .alignByBaseline()
+                                .weight(1f, fill = false),
                         )
-                    }
-                    if (dayNum != 0L || elapsedBasis) {
-                        Text(
-                            text = if (elapsedBasis) {
-                                if (countdownUnit == CountdownUnit.DAYS) stringResource(R.string.count_basis_days) else ""
-                            } else if (countdownUnit != CountdownUnit.DAYS) {
-                                stringResource(
-                                    if (isPast) R.string.countdown_before else R.string.countdown_after,
-                                )
-                            } else direction,
-                            color = dayColor,
-                            style = MiuixTheme.textStyles.footnote1,
-                        )
+                        val suffix = when {
+                            dayNum == 0L && !elapsedBasis -> ""
+                            elapsedBasis -> if (countdownUnit == CountdownUnit.DAYS) {
+                                stringResource(R.string.count_basis_days)
+                            } else ""
+                            countdownUnit != CountdownUnit.DAYS -> stringResource(
+                                if (isPast) R.string.countdown_before else R.string.countdown_after,
+                            )
+                            else -> direction
+                        }
+                        if (suffix.isNotEmpty()) {
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = suffix,
+                                color = dayColor,
+                                style = MiuixTheme.textStyles.footnote1,
+                                maxLines = 1,
+                                modifier = Modifier.alignByBaseline(),
+                            )
+                        }
                     }
                 }
             }
