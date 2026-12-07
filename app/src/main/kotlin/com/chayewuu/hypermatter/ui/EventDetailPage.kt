@@ -1211,52 +1211,52 @@ fun EventDetailPage(
         // Scaffold content and not render into the root scaffold — this
         // page covers the main tabs scaffold.
         OverlayDialog(
-                title = "恢复默认样式",
-                summary = "将清除这张卡片的全部字体自定义，恢复为默认样式。确定继续吗？",
-                show = showFontResetDialog,
-                onDismissRequest = { showFontResetDialog = false },
-                renderInRootScaffold = false,
+            title = "恢复默认样式",
+            summary = "将清除这张卡片的全部字体自定义，恢复为默认样式。确定继续吗？",
+            show = showFontResetDialog,
+            onDismissRequest = { showFontResetDialog = false },
+            renderInRootScaffold = false,
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(20.dp),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(20.dp),
-                ) {
-                    TextButton(
-                        text = "取消",
-                        onClick = { showFontResetDialog = false },
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(
-                        text = "恢复",
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
-                        onClick = {
-                            showFontResetDialog = false
-                            updateEventFresh {
-                                it.copy(
-                                    fontScale = null,
-                                    fontWeight = null,
-                                    textColor = null,
-                                    textColorCustom = null,
-                                    fontStroke = null,
-                                    fontStrokeWidth = null,
-                                    strokeColor = null,
-                                    strokeColorCustom = null,
-                                    fontShadow = null,
-                                    shadowColor = null,
-                                    shadowColorCustom = null,
-                                    shadowBlur = null,
-                                    shadowAlpha = null,
-                                )
-                            }
-                            liveFontScale = 1f
-                            liveFontStroke = 2.5f
-                            liveShadowBlur = 8f
-                            liveShadowAlpha = 0.45f
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
+                TextButton(
+                    text = "取消",
+                    onClick = { showFontResetDialog = false },
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    text = "恢复",
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    onClick = {
+                        showFontResetDialog = false
+                        updateEventFresh {
+                            it.copy(
+                                fontScale = null,
+                                fontWeight = null,
+                                textColor = null,
+                                textColorCustom = null,
+                                fontStroke = null,
+                                fontStrokeWidth = null,
+                                strokeColor = null,
+                                strokeColorCustom = null,
+                                fontShadow = null,
+                                shadowColor = null,
+                                shadowColorCustom = null,
+                                shadowBlur = null,
+                                shadowAlpha = null,
+                            )
+                        }
+                        liveFontScale = 1f
+                        liveFontStroke = 2.5f
+                        liveShadowBlur = 8f
+                        liveShadowAlpha = 0.45f
+                    },
+                    modifier = Modifier.weight(1f),
+                )
             }
+        }
 
         // Per-event typography dialog (same shell as the background dialog:
         // inside the Scaffold, no root rendering, custom scrim, sinks away
