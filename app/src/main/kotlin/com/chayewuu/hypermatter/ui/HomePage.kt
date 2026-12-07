@@ -6,6 +6,8 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import java.time.LocalDate
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -31,11 +34,14 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -67,6 +73,7 @@ import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 @Composable
 fun HomePage(
     contentPadding: PaddingValues,
+    scrollBehavior: ScrollBehavior,
     onOpenEvent: (String) -> Unit = {},
     onAddClick: () -> Unit = {},
     showFab: Boolean = true,
@@ -132,7 +139,8 @@ fun HomePage(
                 .fillMaxSize()
                 // Miuix overscroll bounce + boundary haptic
                 .scrollEndHaptic()
-                .overScrollVertical(),
+                .overScrollVertical(onOffsetChanged = { scrollBehavior.state.overscrollOffset = it })
+                .nestedScroll(scrollBehavior.nestedScrollConnection),
             overscrollEffect = null,
             contentPadding = PaddingValues(
                 top = contentPadding.calculateTopPadding(),
@@ -205,7 +213,13 @@ fun HomePage(
             }
 
             if (upcoming.isNotEmpty()) {
-                item(key = "upcomingTitle") { SmallTitle(text = "即将到来", modifier = Modifier.animateItem()) }
+                item(key = "upcomingTitle") {
+                    SmallTitle(
+                        text = if (upcoming.any { DateUtils.usesElapsedAnniversary(it) })
+                            stringResource(R.string.count_basis_active_events) else "即将到来",
+                        modifier = Modifier.animateItem(),
+                    )
+                }
                 items(upcoming, key = { it.id }) { event ->
                     EventCard(
                         event = event,
@@ -359,23 +373,28 @@ private fun EventCard(
     modifier: Modifier = Modifier,
     categoryName: String? = null,
 ) {
-    val dayNum = DateUtils.dayNumber(event)
-    val isPast = DateUtils.isPastEvent(event)
-    val effectiveDay = DateUtils.effectiveEpochDay(event)
-    val targetDate = DateUtils.formatTargetDate(event, effectiveDay)
-    // Selected-calendar target date only. The lunar reading already carries
-    // the calendar, so no repeat label is appended (it duplicated it).
+    val canShowElapsed = DateUtils.usesElapsedAnniversary(event)
+    var showNextAnniversary by rememberSaveable(event.id) { mutableStateOf(false) }
+    val elapsedBasis = canShowElapsed && !showNextAnniversary
+    val effectiveDay = DateUtils.presentationEpochDay(event, elapsedBasis)
+    val dayNum = kotlin.math.abs(effectiveDay - DateUtils.todayEpochDay())
+    val isPast = elapsedBasis || DateUtils.isPastEvent(event)
+    // Switching the right-hand count must not replace the anniversary's
+    // original date on the left or shift its descriptive content.
+    val displayedDate = if (event.category == CategoryStore.ID_ANNIVERSARY) event.epochDay else effectiveDay
+    val targetDate = DateUtils.formatTargetDate(event, displayedDate)
+    // Selected-calendar date only; the lunar reading already carries its calendar.
     val dateLine = if (DateUtils.isLunarCalendar(event)) {
         targetDate
     } else {
-        "$targetDate ${DateUtils.weekdayLabel(effectiveDay)}"
+        "$targetDate ${DateUtils.weekdayLabel(displayedDate)}"
     }
 
     val view = LocalView.current
     var showMenu by remember { mutableStateOf(false) }
     // Same target, three presentations: days -> weeks/days -> months/days.
     var countdownUnit by remember(event.id) { mutableStateOf(CountdownUnit.DAYS) }
-    val dayColor = if (isPast)
+    val dayColor = if (isPast && !elapsedBasis)
         MiuixTheme.colorScheme.onSurface
     else
         MiuixTheme.colorScheme.primary
@@ -402,9 +421,7 @@ private fun EventCard(
                 Column(
                     modifier = Modifier.weight(1f),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = event.title,
                             color = MiuixTheme.colorScheme.onSurface,
@@ -414,7 +431,7 @@ private fun EventCard(
                         )
                         if (categoryName != null) {
                             Spacer(Modifier.width(6.dp))
-                            CategoryPill(name = categoryName)
+                            CategoryTag(name = categoryName)
                         }
                     }
                     Spacer(Modifier.height(4.dp))
@@ -432,14 +449,6 @@ private fun EventCard(
                             style = MiuixTheme.textStyles.body2,
                         )
                     }
-                    DateUtils.anniversaryElapsedDays(event)?.let { elapsed ->
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = stringResource(R.string.anniversary_elapsed_days, elapsed),
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            style = MiuixTheme.textStyles.body2,
-                        )
-                    }
                     if (!event.note.isNullOrBlank()) {
                         Spacer(Modifier.height(2.dp))
                         Text(
@@ -450,44 +459,92 @@ private fun EventCard(
                     }
                 }
 
-                // One numeric focal point, with direction readable even
-                // outside its group. Keep the existing tap-to-convert action.
+                // One focal count: anniversary taps switch elapsed/next;
+                // long-press preserves unit conversion without extra controls.
                 Column(
                     horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.Center,
                     modifier = Modifier
-                        .widthIn(max = 160.dp)
+                        // Content-sized: the old 96dp floor (plus a reserved
+                        // 52dp number slot) inflated every card and left the
+                        // short left column floating in empty space.
+                        .widthIn(max = 168.dp)
                         .padding(start = 12.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .clickable(enabled = dayNum != 0L) {
-                            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                            countdownUnit = countdownUnit.next()
-                        }
+                        .combinedClickable(
+                            enabled = canShowElapsed || dayNum != 0L,
+                            onClickLabel = if (canShowElapsed) stringResource(
+                                if (elapsedBasis) R.string.count_basis_show_next else R.string.count_basis_show_elapsed,
+                            ) else null,
+                            onClick = {
+                                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                                if (canShowElapsed) showNextAnniversary = !showNextAnniversary
+                                else countdownUnit = countdownUnit.next()
+                            },
+                            onLongClickLabel = if (canShowElapsed) stringResource(R.string.count_basis_change_unit) else null,
+                            onLongClick = if (canShowElapsed) ({
+                                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                countdownUnit = countdownUnit.next()
+                            }) else null,
+                        )
                         .padding(horizontal = 4.dp, vertical = 2.dp),
                 ) {
-                    Text(
-                        text = when {
-                            dayNum == 0L -> stringResource(R.string.countdown_today)
-                            else -> DateUtils.countdownValue(event, countdownUnit)
-                        },
-                        color = dayColor,
-                        // Preserve the existing large-number scale; words and
-                        // converted spans use the theme's smaller title role.
-                        style = MiuixTheme.textStyles.title2,
-                        fontSize = if (dayNum != 0L && countdownUnit == CountdownUnit.DAYS) 36.sp
-                            else MiuixTheme.textStyles.title2.fontSize,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.End,
-                    )
-                    if (dayNum != 0L) {
+                    // Label, number and unit share one baseline inside a single
+                    // line: the right block only needs the height of the big
+                    // number, so the card no longer stretches past the left
+                    // column and leave an empty gap beneath it.
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        if (canShowElapsed) {
+                            Text(
+                                text = stringResource(if (elapsedBasis) R.string.count_basis_already else R.string.count_basis_next),
+                                color = dayColor,
+                                style = MiuixTheme.textStyles.footnote1,
+                                maxLines = 1,
+                                modifier = Modifier
+                                    .alignByBaseline()
+                                    .padding(end = 4.dp),
+                            )
+                        }
                         Text(
-                            text = if (countdownUnit != CountdownUnit.DAYS) {
-                                stringResource(
-                                    if (isPast) R.string.countdown_before else R.string.countdown_after,
-                                )
-                            } else direction,
+                            text = when {
+                                dayNum == 0L && !elapsedBasis -> stringResource(R.string.countdown_today)
+                                else -> DateUtils.formatCountSpan(LocalDate.ofEpochDay(effectiveDay), countdownUnit)
+                            },
                             color = dayColor,
-                            style = MiuixTheme.textStyles.footnote1,
+                            style = MiuixTheme.textStyles.title2,
+                            autoSize = TextAutoSize.StepBased(
+                                minFontSize = 14.sp,
+                                maxFontSize = if (countdownUnit == CountdownUnit.DAYS && dayNum != 0L) 36.sp
+                                    else 34.sp,
+                            ),
+                            maxLines = 1,
+                            softWrap = false,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.End,
+                            modifier = Modifier
+                                .alignByBaseline()
+                                .weight(1f, fill = false),
                         )
+                        val suffix = when {
+                            dayNum == 0L && !elapsedBasis -> ""
+                            elapsedBasis -> if (countdownUnit == CountdownUnit.DAYS) {
+                                stringResource(R.string.count_basis_days)
+                            } else ""
+                            countdownUnit != CountdownUnit.DAYS -> stringResource(
+                                if (isPast) R.string.countdown_before else R.string.countdown_after,
+                            )
+                            else -> direction
+                        }
+                        if (suffix.isNotEmpty()) {
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = suffix,
+                                color = dayColor,
+                                style = MiuixTheme.textStyles.footnote1,
+                                maxLines = 1,
+                                modifier = Modifier.alignByBaseline(),
+                            )
+                        }
                     }
                 }
             }
@@ -550,23 +607,6 @@ private fun CategoryChip(
             color = textColor,
             style = MiuixTheme.textStyles.body2,
             fontWeight = FontWeight(weight),
-        )
-    }
-}
-
-/** Small category tag shown next to an event card's title. */
-@Composable
-private fun CategoryPill(name: String, modifier: Modifier = Modifier) {
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(MiuixTheme.colorScheme.onSurface.copy(alpha = 0.08f))
-            .padding(horizontal = 6.dp, vertical = 2.dp),
-    ) {
-        Text(
-            text = name,
-            fontSize = 10.sp,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
     }
 }

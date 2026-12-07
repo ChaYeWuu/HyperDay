@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.chayewuu.hypermatter.ui.glass.LiquidGlassCard
@@ -24,18 +26,21 @@ import top.yukonga.miuix.kmp.utils.scrollEndHaptic
  * SmallTitle 分组 + 卡片内 ArrowPreference 工具行）。
  *
  * 目前尚无具体工具，仅渲染占位入口；后续工具在此追加分组卡片。
- * 渲染于 MainTabs pager 内：模糊顶栏与玻璃宿主由 MainTabs 提供。
+ * 渲染于 MainTabs pager 的页面 Scaffold 内：顶栏随页面横滑，底栏固定。
  */
 @Composable
 fun ToolsPage(
     contentPadding: PaddingValues,
+    scrollBehavior: ScrollBehavior,
     onOpenDeerTracker: () -> Unit,
 ) {
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .overScrollVertical()
-            .scrollEndHaptic(),
+            .scrollEndHaptic()
+            .overScrollVertical(onOffsetChanged = { scrollBehavior.state.overscrollOffset = it })
+            .nestedScroll(scrollBehavior.nestedScrollConnection),
+        overscrollEffect = null,
         contentPadding = PaddingValues(
             top = contentPadding.calculateTopPadding(),
             bottom = contentPadding.calculateBottomPadding() + 24.dp,

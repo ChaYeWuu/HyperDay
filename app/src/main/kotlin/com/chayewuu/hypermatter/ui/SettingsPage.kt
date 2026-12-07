@@ -128,10 +128,9 @@ fun SettingsPage(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            // 0.9.4 has no overscroll offset callback. The list alone owns
-            // the bar connection; the pager/host must not attach it again.
+            // The list alone owns the bar connection and rebound offset.
             .scrollEndHaptic()
-            .overScrollVertical()
+            .overScrollVertical(onOffsetChanged = { scrollBehavior.state.overscrollOffset = it })
             .nestedScroll(scrollBehavior.nestedScrollConnection),
         overscrollEffect = null,
         contentPadding = PaddingValues(

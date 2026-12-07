@@ -1,7 +1,6 @@
 package com.chayewuu.hypermatter.widget
 
 import android.appwidget.AppWidgetManager
-import android.content.ComponentName
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -81,25 +80,10 @@ abstract class WidgetConfigActivityBase : ComponentActivity() {
         enableEdgeToEdge()
         val activity = this
         val manager = AppWidgetManager.getInstance(this)
-        val component = when (widgetKind) {
-            WidgetKind.CARD -> ComponentName(this, CardWidget::class.java)
-            WidgetKind.MINIMAL -> ComponentName(this, MinimalWidget::class.java)
-        }
-        val existing = manager.getAppWidgetIds(component).contains(appWidgetId)
-        val rawBinding = WidgetPrefs.getInstanceBinding(this, appWidgetId)
-        val initialEventId = when {
-            rawBinding == null ->
-                // Existing unbound card widgets keep the legacy global
-                // default. A newly added widget starts in auto mode so it
-                // does not silently inherit the old global setting.
-                if (widgetKind == WidgetKind.CARD && existing) {
-                    WidgetPrefs.getSingleEventId(this)
-                } else {
-                    null
-                }
-            rawBinding == WidgetPrefs.BINDING_AUTO -> null
-            else -> rawBinding
-        }
+        WidgetPrefs.migrateLegacyCardBindings(this)
+        val initialEventId = WidgetPrefs.resolveInstanceBinding(
+            WidgetPrefs.getInstanceBinding(this, appWidgetId),
+        )
         setContent {
             val settings = remember { SettingsStore(applicationContext) }
             val colorMode by settings.colorMode.collectAsState()
@@ -118,12 +102,14 @@ abstract class WidgetConfigActivityBase : ComponentActivity() {
                     widgetKind = widgetKind,
                     events = events,
                     initialEventId = initialEventId,
+                    initialCountMode = WidgetPrefs.getCountMode(activity, appWidgetId),
                     onCancel = {
                         activity.setResult(RESULT_CANCELED)
                         activity.finish()
                     },
-                    onConfirm = { eventId ->
+                    onConfirm = { eventId, countMode ->
                         WidgetPrefs.setInstanceBinding(activity, appWidgetId, eventId)
+                        WidgetPrefs.setCountMode(activity, appWidgetId, countMode)
                         when (widgetKind) {
                             WidgetKind.CARD -> updateCardWidget(activity, manager, appWidgetId)
                             WidgetKind.MINIMAL -> updateMinimalWidget(activity, manager, appWidgetId)
@@ -158,8 +144,9 @@ private fun WidgetConfigScreen(
     widgetKind: WidgetKind,
     events: List<CountdownEvent>,
     initialEventId: String?,
+    initialCountMode: WidgetCountMode,
     onCancel: () -> Unit,
-    onConfirm: (String?) -> Unit,
+    onConfirm: (String?, WidgetCountMode) -> Unit,
 ) {
     // Same ordering as the widget feed: upcoming soonest first, then past
     // most-recent first.
@@ -172,12 +159,13 @@ private fun WidgetConfigScreen(
             .sortedByDescending { DateUtils.effectiveEpochDay(it) }
         upcoming + past
     }
-    // A stored event id that no longer exists (or a legacy default pointing
-    // at a deleted event) starts in auto mode. Saveable so an unconfirmed
+    // A stored event id that no longer exists starts in auto mode.
+    // Saveable so an unconfirmed
     // selection survives a configuration change.
     var selectedId by rememberSaveable {
         mutableStateOf(initialEventId?.takeIf { id -> events.any { it.id == id } })
     }
+    var selectedCountMode by rememberSaveable { mutableStateOf(initialCountMode) }
     LaunchedEffect(events) {
         if (selectedId != null && events.none { it.id == selectedId }) selectedId = null
     }
@@ -223,6 +211,24 @@ private fun WidgetConfigScreen(
                         modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
                     )
                 }
+                item(key = "countMode") {
+                    SmallTitle(text = stringResource(R.string.widget_count_mode_title))
+                    Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
+                        WidgetCountMode.entries.forEach { mode ->
+                            val (title, summary) = when (mode) {
+                                WidgetCountMode.FOLLOW_EVENT -> R.string.widget_count_follow to R.string.widget_count_follow_summary
+                                WidgetCountMode.NEXT_OCCURRENCE -> R.string.widget_count_next to R.string.widget_count_next_summary
+                                WidgetCountMode.ELAPSED -> R.string.widget_count_elapsed to R.string.widget_count_elapsed_summary
+                            }
+                            ConfigSelectRow(
+                                title = stringResource(title),
+                                summary = stringResource(summary),
+                                selected = selectedCountMode == mode,
+                                onClick = { selectedCountMode = mode },
+                            )
+                        }
+                    }
+                }
                 item {
                     Spacer(Modifier.height(8.dp))
                     SmallTitle(text = stringResource(R.string.widget_config_event_section))
@@ -261,7 +267,7 @@ private fun WidgetConfigScreen(
             }
             TextButton(
                 text = stringResource(R.string.widget_config_confirm),
-                onClick = { onConfirm(selectedId) },
+                onClick = { onConfirm(selectedId, selectedCountMode) },
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 12.dp),

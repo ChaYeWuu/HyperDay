@@ -94,6 +94,23 @@ private fun parseChange(change: String): DisplayChange {
     }
 }
 
+internal enum class UpdatePageAction { CHECK, CHECKING, DOWNLOAD, INSTALL, DOWNLOADING }
+
+/** A silent refresh must not change the primary action's purpose or label. */
+internal fun updatePageAction(
+    checking: Boolean,
+    silentCheck: Boolean,
+    downloading: Boolean,
+    hasUpdate: Boolean,
+    downloadComplete: Boolean,
+): UpdatePageAction = when {
+    downloading -> UpdatePageAction.DOWNLOADING
+    checking && !silentCheck -> UpdatePageAction.CHECKING
+    hasUpdate && downloadComplete -> UpdatePageAction.INSTALL
+    hasUpdate -> UpdatePageAction.DOWNLOAD
+    else -> UpdatePageAction.CHECK
+}
+
 /** Colored type pill: 新增 = primary, 优化 = green, 修复 = neutral. */
 @Composable
 private fun ChangeTypeTag(type: String, modifier: Modifier = Modifier) {
@@ -166,11 +183,15 @@ fun UpdatePage(onBack: () -> Unit, onOpenSettings: () -> Unit) {
         )
     }
     var isChecking by remember { mutableStateOf(false) }
+    var silentCheck by remember { mutableStateOf(true) }
+    var checkError by remember { mutableStateOf<String?>(null) }
     var isDownloading by remember { mutableStateOf(false) }
     var downloadProgress by remember { mutableStateOf(0f) }
     var downloadJob by remember { mutableStateOf<Job?>(null) }
     var showCancelDownloadDialog by remember { mutableStateOf(false) }
-    var hasConfirmedNoUpdate by remember { mutableStateOf(false) }
+    var hasConfirmedNoUpdate by remember {
+        mutableStateOf(prefs.contains("has_update") && !prefs.getBoolean("has_update", false))
+    }
     var downloadComplete by remember {
         mutableStateOf(
             prefs.getString("latest_tag", null)
@@ -180,11 +201,12 @@ fun UpdatePage(onBack: () -> Unit, onOpenSettings: () -> Unit) {
 
     fun checkForUpdate(showResultToast: Boolean = true) {
         if (isChecking) return
+        silentCheck = !showResultToast
+        checkError = null
         isChecking = true
-        if (showResultToast) hasConfirmedNoUpdate = false
         scope.launch {
+            try {
             val result = withContext(Dispatchers.IO) { AppUpdater.checkForUpdate(context) }
-            isChecking = false
             when (result) {
                 is AppUpdater.CheckResult.Checked -> {
                     hasUpdate = result.hasUpdate
@@ -210,7 +232,7 @@ fun UpdatePage(onBack: () -> Unit, onOpenSettings: () -> Unit) {
                 }
 
                 is AppUpdater.CheckResult.Failed -> {
-                    hasConfirmedNoUpdate = false
+                    checkError = result.message
                     if (showResultToast) {
                         Toast.makeText(
                             context,
@@ -219,6 +241,9 @@ fun UpdatePage(onBack: () -> Unit, onOpenSettings: () -> Unit) {
                         ).show()
                     }
                 }
+            }
+            } finally {
+                isChecking = false
             }
         }
     }
@@ -338,25 +363,8 @@ fun UpdatePage(onBack: () -> Unit, onOpenSettings: () -> Unit) {
             return
         }
         if (!effectiveHasUpdate) {
-            if (hasConfirmedNoUpdate) {
-                // Author's Coolapk profile, deep link first, web fallback.
-                runCatching {
-                    context.startActivity(
-                        Intent(Intent.ACTION_VIEW, Uri.parse("coolmarket://u/40700674")),
-                    )
-                }.onFailure {
-                    runCatching {
-                        context.startActivity(
-                            Intent(
-                                Intent.ACTION_VIEW,
-                                Uri.parse("https://www.coolapk.com/u/40700674"),
-                            ),
-                        )
-                    }
-                }
-            } else {
-                checkForUpdate()
-            }
+            // Checking for updates never silently turns into an external link.
+            checkForUpdate()
         } else if (downloadComplete) {
             latestRelease?.let { installDownloadedUpdate(it.tagName) }
         } else {
@@ -364,7 +372,18 @@ fun UpdatePage(onBack: () -> Unit, onOpenSettings: () -> Unit) {
         }
     }
 
-    val statusText = if (effectiveHasUpdate) "发现新版本" else "已是最新版本"
+    val mainAction = updatePageAction(
+        checking = isChecking,
+        silentCheck = silentCheck,
+        downloading = isDownloading,
+        hasUpdate = effectiveHasUpdate,
+        downloadComplete = downloadComplete,
+    )
+    val statusText = when {
+        effectiveHasUpdate -> "发现新版本"
+        hasConfirmedNoUpdate -> "已是最新版本"
+        else -> "当前版本"
+    }
     val versionText = if (effectiveHasUpdate) {
         "v${latestRelease?.versionLabel.orEmpty()}"
     } else {
@@ -412,6 +431,18 @@ fun UpdatePage(onBack: () -> Unit, onOpenSettings: () -> Unit) {
                                     DropdownItem(
                                         text = "软件更新设置",
                                         onClick = onOpenSettings,
+                                    ),
+                                    DropdownItem(
+                                        text = "进入酷安讨论",
+                                        onClick = {
+                                            runCatching {
+                                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("coolmarket://u/40700674")))
+                                            }.onFailure {
+                                                runCatching {
+                                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.coolapk.com/u/40700674")))
+                                                }
+                                            }
+                                        },
                                     ),
                                 ),
                             ),
@@ -476,6 +507,17 @@ fun UpdatePage(onBack: () -> Unit, onOpenSettings: () -> Unit) {
                                 )
                             }
                         }
+                        // Reserve the feedback line so a network result does not
+                        // shift the changelog or bottom action during entry.
+                        Text(
+                            text = checkError?.let { "检查更新失败：$it" }.orEmpty(),
+                            modifier = Modifier.fillMaxWidth().height(44.dp).padding(horizontal = 28.dp, vertical = 8.dp),
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            maxLines = 2,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            style = MiuixTheme.textStyles.footnote1,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
                     }
 
                     item(key = "changelog") {
@@ -538,22 +580,23 @@ fun UpdatePage(onBack: () -> Unit, onOpenSettings: () -> Unit) {
                 }
 
                 UpdateProgressButton(
-                    text = when {
-                        isChecking -> "检查更新中..."
-                        isDownloading -> if (downloadProgress > 0f) {
+                    text = when (mainAction) {
+                        UpdatePageAction.CHECKING -> "检查更新中..."
+                        UpdatePageAction.DOWNLOADING -> if (downloadProgress > 0f) {
                             "下载中 ${(downloadProgress * 100).toInt()}%"
                         } else {
                             "下载中..."
                         }
-                        effectiveHasUpdate && downloadComplete -> "安装新版本"
-                        effectiveHasUpdate -> "下载新版本"
-                        hasConfirmedNoUpdate -> "进入酷安讨论"
-                        else -> "检查更新"
+                        UpdatePageAction.INSTALL -> "安装新版本"
+                        UpdatePageAction.DOWNLOAD -> "下载新版本"
+                        UpdatePageAction.CHECK -> "检查更新"
                     },
                     progress = downloadProgress,
                     showProgress = isDownloading,
-                    muted = !effectiveHasUpdate && hasConfirmedNoUpdate,
-                    enabled = !isChecking,
+                    muted = !effectiveHasUpdate,
+                    // Background refresh leaves the existing CTA visually stable;
+                    // onMainButtonClick still rejects a duplicate check.
+                    enabled = !isChecking || silentCheck,
                     isDarkTheme = isDarkTheme,
                     onClick = { onMainButtonClick() },
                     modifier = Modifier

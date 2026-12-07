@@ -1,12 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Card widget (2x2). One event, bound per appWidgetId by the config
-     activity (falling back to the legacy global default for old unbound
-     instances, then auto). No 距离 tag: the big number's unit says
-     天后 / 天前, or the number is replaced by 今天.
-     Content is centered in the host's drawable area with symmetric 16dp
-     padding. The launcher owns the cell extents; a 2x2 target cell is
-     square on the usual grid, but this layout does not pretend to force a
-     square when the host reports/resizes a different rectangle. -->
+<!-- The root adds symmetric host-size insets; only the inner card is painted.
+     Number and direction each own a full-width, single-line row, so the unit
+     cannot steal width from the number. Font padding keeps glyphs unclipped. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
@@ -40,26 +35,28 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:ellipsize="end"
             android:gravity="center"
-            android:maxLines="1"
+            android:maxLines="2"
             android:text=""
             android:textColor="@color/widget_text_secondary"
             android:textSize="12sp" />
 
         <LinearLayout
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            android:gravity="bottom"
-            android:orientation="horizontal">
+            android:layout_marginTop="8dp"
+            android:gravity="center"
+            android:orientation="vertical">
 
             <TextView
                 android:id="@+id/widget_days"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:fontFamily="sans-serif"
-                android:includeFontPadding="false"
+                android:gravity="center"
+                android:includeFontPadding="true"
+                android:maxLines="1"
+                android:singleLine="true"
                 android:text="--"
                 android:textColor="@color/widget_accent"
                 android:textSize="42sp"
@@ -67,10 +64,12 @@
 
             <TextView
                 android:id="@+id/widget_days_unit"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="6dp"
-                android:layout_marginBottom="6dp"
+                android:layout_marginTop="2dp"
+                android:gravity="center"
+                android:maxLines="1"
+                android:singleLine="true"
                 android:text=""
                 android:textColor="@color/widget_text_secondary"
                 android:textSize="14sp" />
