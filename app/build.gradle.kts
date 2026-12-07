@@ -19,6 +19,7 @@ android {
         targetSdk = 36
         versionCode = 5
         versionName = "1.3.1"
+        ndk { abiFilters += "arm64-v8a" }
     }
 
     // Release signing: reads credentials from keystore.properties (gitignored).
@@ -63,6 +64,10 @@ android {
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21
         isCoreLibraryDesugaringEnabled = true
+    }
+
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
     }
 
     buildFeatures {
@@ -111,4 +116,6 @@ dependencies {
     implementation(libs.shizuku.provider)
 
     coreLibraryDesugaring(libs.desugar.jdk.libs)
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.16")
 }
