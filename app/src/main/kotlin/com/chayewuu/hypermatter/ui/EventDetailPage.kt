@@ -680,7 +680,7 @@ fun EventDetailPage(
                     .then(
                         when {
                             liquidActive -> Modifier.liquidGlass(
-                                backdrop = liquidBackdrop!!,
+                                backdrop = liquidBackdrop,
                                 shape = RoundedCornerShape(16.dp),
                                 blurRadius = (effCardBlur * 0.35f).dp,
                                 tint = liquidTint,
@@ -987,7 +987,7 @@ fun EventDetailPage(
                 ) {
                     if (displayWallpaper != null) {
                         Image(
-                            bitmap = displayWallpaper!!.bitmap,
+                            bitmap = displayWallpaper.bitmap,
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
@@ -1265,7 +1265,7 @@ fun EventDetailPage(
         OverlayDialog(
             title = "字体设置",
             summary = "自定义这张卡片的文字样式",
-            show = showFontDialog,
+            show = showFontDialog && !showFontResetDialog,
             onDismissRequest = { showFontDialog = false },
             renderInRootScaffold = false,
             modifier = Modifier.graphicsLayer {
