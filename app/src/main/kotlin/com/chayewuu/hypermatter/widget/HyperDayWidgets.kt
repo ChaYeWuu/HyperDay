@@ -100,7 +100,7 @@ internal fun eventDateLine(event: CountdownEvent): String {
     val repeat = DateUtils.repeatLabel(event)
     if (repeat.isNotBlank()) return repeat
     val day = DateUtils.effectiveEpochDay(event)
-    return "${DateUtils.formatDate(day)} ${DateUtils.weekdayLabel(day)}"
+    return "${DateUtils.formatEventDate(event, day)} ${DateUtils.weekdayLabel(day)}"
 }
 
 /**

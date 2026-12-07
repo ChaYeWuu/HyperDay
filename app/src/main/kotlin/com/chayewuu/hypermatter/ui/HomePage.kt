@@ -23,6 +23,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -101,6 +103,14 @@ fun HomePage(
     // Pending edit: set by the card's long-press menu, opens the add sheet
     // in edit mode (prefilled).
     var editTarget by remember { mutableStateOf<CountdownEvent?>(null) }
+    var showEditSheet by remember { mutableStateOf(false) }
+    var editSheetSession by remember { mutableLongStateOf(0L) }
+    fun requestEdit(event: CountdownEvent) {
+        if (editTarget != null) return // Do not replace a draft during its exit.
+        ++editSheetSession
+        editTarget = event
+        showEditSheet = true
+    }
 
     fun requestDelete(event: CountdownEvent) {
         view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
@@ -116,8 +126,9 @@ fun HomePage(
             modifier = Modifier
                 .fillMaxSize()
                 // Miuix overscroll bounce + boundary haptic
-                .overScrollVertical()
-                .scrollEndHaptic(),
+                .scrollEndHaptic()
+                .overScrollVertical(),
+            overscrollEffect = null,
             contentPadding = PaddingValues(
                 top = contentPadding.calculateTopPadding(),
                 bottom = contentPadding.calculateBottomPadding() + 96.dp,
@@ -194,7 +205,7 @@ fun HomePage(
                     EventCard(
                         event = event,
                         categoryName = categoryName(event.category),
-                        onEdit = { editTarget = event },
+                        onEdit = { requestEdit(event) },
                         onDelete = { requestDelete(event) },
                         onOpen = {
                             view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
@@ -203,7 +214,7 @@ fun HomePage(
                         modifier = Modifier
                             .animateItem()
                             .padding(horizontal = 12.dp)
-                            .padding(bottom = 8.dp),
+                            .padding(bottom = 12.dp),
                     )
                 }
             }
@@ -214,7 +225,7 @@ fun HomePage(
                     EventCard(
                         event = event,
                         categoryName = categoryName(event.category),
-                        onEdit = { editTarget = event },
+                        onEdit = { requestEdit(event) },
                         onDelete = { requestDelete(event) },
                         onOpen = {
                             view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
@@ -223,7 +234,7 @@ fun HomePage(
                         modifier = Modifier
                             .animateItem()
                             .padding(horizontal = 12.dp)
-                            .padding(bottom = 8.dp),
+                            .padding(bottom = 12.dp),
                     )
                 }
             }
@@ -265,7 +276,7 @@ fun HomePage(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(20.dp),
             ) {
                 TextButton(
                     text = "取消",
@@ -289,40 +300,47 @@ fun HomePage(
     // current values. Confirm writes back with updateEvent — a copy of the
     // fresh event so wallpaper / font customizations are preserved.
     editTarget?.let { target ->
-        AddEventBottomSheet(
-            show = true,
-            editEvent = target,
-            onDismiss = { editTarget = null },
-            onConfirm = { title, epochDay, note, repeatType,
-                          lunarMonth, lunarDay, repeatWeekday, repeatMonthDay,
-                          repeatYearMonth, timeHour, timeMinute, category, birthEpochDay ->
-                val fresh = viewModel.events.value.firstOrNull { it.id == target.id } ?: target
-                viewModel.updateEvent(
-                    fresh.copy(
-                        title = title.trim(),
-                        epochDay = epochDay,
-                        note = note?.trim()?.ifBlank { null },
-                        repeatType = repeatType.takeIf { it != 0 },
-                        lunarMonth = lunarMonth,
-                        lunarDay = lunarDay,
-                        repeatWeekday = repeatWeekday,
-                        repeatMonthDay = repeatMonthDay,
-                        repeatYearMonth = repeatYearMonth,
-                        timeHour = timeHour,
-                        timeMinute = timeMinute,
-                        category = category,
-                        // Leaving the 生日 category drops the birth date so a
-                        // re-used event doesn't keep computing an age.
-                        birthEpochDay = if (category == CategoryStore.ID_BIRTHDAY) {
-                            birthEpochDay
-                        } else {
-                            null
-                        },
+        val session = editSheetSession
+        key(session) {
+            AddEventBottomSheet(
+                show = showEditSheet,
+                editEvent = target,
+                onDismiss = { showEditSheet = false },
+                onDismissFinished = {
+                    if (!showEditSheet && editSheetSession == session) editTarget = null
+                },
+                onConfirm = { title, epochDay, note, repeatType,
+                              lunarMonth, lunarDay, repeatWeekday, repeatMonthDay,
+                              repeatYearMonth, timeHour, timeMinute, category, birthEpochDay ->
+                    if (!showEditSheet) return@AddEventBottomSheet
+                    val fresh = viewModel.events.value.firstOrNull { it.id == target.id } ?: target
+                    viewModel.updateEvent(
+                        fresh.copy(
+                            title = title.trim(),
+                            epochDay = epochDay,
+                            note = note?.trim()?.ifBlank { null },
+                            repeatType = repeatType.takeIf { it != 0 },
+                            lunarMonth = lunarMonth,
+                            lunarDay = lunarDay,
+                            repeatWeekday = repeatWeekday,
+                            repeatMonthDay = repeatMonthDay,
+                            repeatYearMonth = repeatYearMonth,
+                            timeHour = timeHour,
+                            timeMinute = timeMinute,
+                            category = category,
+                            // Leaving the 生日 category drops the birth date so a
+                            // re-used event doesn't keep computing an age.
+                            birthEpochDay = if (category == CategoryStore.ID_BIRTHDAY) {
+                                birthEpochDay
+                            } else {
+                                null
+                            },
+                        )
                     )
-                )
-                editTarget = null
-            },
-        )
+                    showEditSheet = false
+                },
+            )
+        }
     }
 }
 
@@ -338,11 +356,14 @@ private fun EventCard(
     val dayNum = DateUtils.dayNumber(event)
     val isPast = DateUtils.isPastEvent(event)
     val effectiveDay = DateUtils.effectiveEpochDay(event)
-    val dateStr = DateUtils.formatDate(effectiveDay)
-    val weekday = DateUtils.weekdayLabel(effectiveDay)
-    val repeatLabel = DateUtils.repeatLabel(event)
-    // Date line: recurring events show their repeat rule + next occurrence.
-    val dateLine = if (repeatLabel.isNotBlank()) "$repeatLabel · $dateStr" else "$dateStr $weekday"
+    val targetDate = DateUtils.formatTargetDate(event, effectiveDay)
+    // Selected-calendar target date only. The lunar reading already carries
+    // the calendar, so no repeat label is appended (it duplicated it).
+    val dateLine = if (DateUtils.isLunarCalendar(event)) {
+        targetDate
+    } else {
+        "$targetDate ${DateUtils.weekdayLabel(effectiveDay)}"
+    }
 
     val view = LocalView.current
     var showMenu by remember { mutableStateOf(false) }

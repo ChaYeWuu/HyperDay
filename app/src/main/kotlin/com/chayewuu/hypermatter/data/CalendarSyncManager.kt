@@ -25,10 +25,11 @@ import java.util.TimeZone
  * Recurring events map to RRULEs:
  *  - daily  → FREQ=DAILY
  *  - weekly → FREQ=WEEKLY;BYDAY=…
- *  - monthly→ FREQ=MONTHLY;BYMONTHDAY=n
- *  - yearly → FREQ=YEARLY;BYMONTH=m;BYMONTHDAY=d
- *  - lunar-yearly cannot be expressed as an RRULE → inserted as a one-off
- *    at the next lunar occurrence ([DateUtils.effectiveDate]).
+ *  - monthly→ FREQ=MONTHLY;BYMONTHDAY=n (solar only)
+ *  - yearly → FREQ=YEARLY;BYMONTH=m;BYMONTHDAY=d (solar only)
+ *  - lunar monthly/yearly cannot be expressed as an RRULE → inserted as a
+ *    one-off at the next lunar occurrence ([DateUtils.effectiveDate]).
+ *  - lunar daily/weekly are calendar-independent and still use their RRULE.
  */
 object CalendarSyncManager {
 
@@ -163,6 +164,7 @@ object CalendarSyncManager {
     /** RRULE for the event's repeat rule, or null for one-off / lunar. */
     private fun rruleOf(event: CountdownEvent): String? {
         val anchor = LocalDate.ofEpochDay(event.epochDay)
+        val lunar = DateUtils.isLunarCalendar(event)
         return when (DateUtils.effectiveRepeatType(event)) {
             1 -> "FREQ=DAILY"
             2 -> {
@@ -171,16 +173,18 @@ object CalendarSyncManager {
                     .getOrElse(weekday - 1) { "MO" }
                 "FREQ=WEEKLY;BYDAY=$byDay"
             }
-            3 -> {
+            // Lunar monthly/yearly have no RRULE equivalent; they are
+            // inserted as a one-off at the next occurrence instead.
+            3 -> if (lunar) null else {
                 val day = event.repeatMonthDay ?: anchor.dayOfMonth
                 "FREQ=MONTHLY;BYMONTHDAY=$day"
             }
-            4 -> {
+            4 -> if (lunar) null else {
                 val month = event.repeatYearMonth ?: anchor.monthValue
                 val day = event.repeatMonthDay ?: anchor.dayOfMonth
                 "FREQ=YEARLY;BYMONTH=$month;BYMONTHDAY=$day"
             }
-            else -> null // one-off or lunar-yearly
+            else -> null // one-off or lunar
         }
     }
 
@@ -205,11 +209,12 @@ object CalendarSyncManager {
             return LocalDate.ofEpochDay(event.epochDay)
         }
         val next = DateUtils.effectiveDate(event)
+        val lunar = DateUtils.isLunarCalendar(event)
         return when (DateUtils.effectiveRepeatType(event)) {
             1 -> next.minusDays(1)     // daily
             2 -> next.minusDays(7)     // weekly
-            3 -> next.minusMonths(1)   // monthly (day-of-month clamps itself)
-            4 -> next.minusYears(1)    // yearly (Feb 29 clamps to Feb 28)
+            3 -> if (lunar) next else next.minusMonths(1) // lunar: one-off
+            4 -> if (lunar) next else next.minusYears(1)  // lunar: one-off
             else -> next               // lunar-yearly one-off: stays upcoming
         }
     }

@@ -1,0 +1,10 @@
+<resources>
+    <string name="date_editor_back">返回</string>
+    <string name="date_editor_cancel">取消</string>
+    <string name="date_editor_date">日期</string>
+    <string name="date_editor_birth_date">出生日期</string>
+    <string name="date_editor_time">时间</string>
+    <string name="date_editor_today">就是今天</string>
+    <string name="date_editor_days_left">还有 %1$d 天</string>
+    <string name="date_editor_days_since">已过去 %1$d 天</string>
+</resources>
